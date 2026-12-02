@@ -4,6 +4,7 @@ import { message } from 'ant-design-vue'
 import { merchantApi, upload } from '@/api'
 import { useAuthStore } from '@/stores/auth'
 import { QUALIFICATION_STATUS, dateOnly, QUALIFICATION_TAG as STATUS_TAG } from '@/utils/format'
+import AuthedImage from '@/components/AuthedImage.vue'
 
 /**
  * 商家 · 信息与资质 —— 结构沿用 v2 merchant-profile.html：
@@ -130,11 +131,11 @@ onMounted(load)
           </p>
           <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px">
             <div v-for="f in existing" :key="f.url">
-              <img :src="f.url" :alt="f.file_name ?? '资质材料'" style="width: 100%; aspect-ratio: 4/3; object-fit: cover; border: 1px solid var(--border-2); border-radius: var(--r-ctl)" />
+              <AuthedImage :src="f.url" :alt="f.file_name ?? '资质材料'" style="width: 100%; aspect-ratio: 4/3; object-fit: cover; border: 1px solid var(--border-2); border-radius: var(--r-ctl)" />
               <p class="hint" style="margin-top: 4px">{{ f.file_name ?? '材料' }}</p>
             </div>
             <div v-for="(key, i) in files" :key="key">
-              <img :src="`/mock-files/${key}`" alt="待提交材料" style="width: 100%; aspect-ratio: 4/3; object-fit: cover; border: 1px solid var(--border-2); border-radius: var(--r-ctl)" />
+              <AuthedImage :src="`/mock-files/${key}`" alt="待提交材料" style="width: 100%; aspect-ratio: 4/3; object-fit: cover; border: 1px solid var(--border-2); border-radius: var(--r-ctl)" />
               <button class="btn ghost sm" type="button" style="width: 100%; margin-top: 4px" @click="files.splice(i, 1)">移除</button>
             </div>
             <div

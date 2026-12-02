@@ -36,11 +36,17 @@
 | **G6** | `OrderDetail` 缺 `can_pay` | 只有 can_confirm/can_reject/can_complete/can_cancel | 推断：`status === 'pending' && 无 pay 流水` | 删 `adaptOrderDetail` 里的推断表达式 |
 | **G7** | 通知缺 `created_label` | 只有 `created_at` | 回退显示绝对时间（更真实，可接受） | 页面改用 `created_label` |
 | **G8** | 注册不返回令牌 | `POST /auth/register` → `{id, account, role, nickname}`，无 token | `authApi.register` 注册成功后再调一次 `login` 补令牌 | 删 `register` 里的二次登录分支 |
-| **G9** | 房源列表/详情要求鉴权 | 文档 1.1：除 register/login/refresh/meta/healthz 外都要 Bearer | 未登录 → 401 → 跳登录页（行为自洽，但**游客看不到任何房源**） | 若后端放开匿名浏览，前端要改守卫与 401 处理 |
+| **G9** | ~~房源列表/详情要求鉴权~~ → **不是缺口** | 文档 4.1 / 4.2 明确写「匿名可调」，源码也是匿名可访问 | 游客可正常浏览列表与详情；前端按匿名可用处理 | — |
 | **G10** | 无 CORS 中间件 | 全仓搜不到 `CORSMiddleware` | 本地用 Vite 代理（`API_TARGET`）绕开；生产靠 nginx 同源 | 后端加 CORS 后可去掉代理依赖 |
+| **G11** | 缺 `GET /admin/users`（用户列表） | 文档 7.3 只定义了 `/admin/users/{id}/disable|enable`，没有列表接口；源码也没有 | 管理员用户管理页显示「后端暂未提供该接口」的空态，不再静默 404 | 后端补列表接口后即可填充 |
+| **G12** | `GET /favorites` 未实现分页 | 文档 4.9 写的是「200 分页对象」，源码 `list_favorites` 只接受 user，无 limit/cursor | 前端仍按文档传 limit/cursor；返回没有 `next_cursor` 时视为到底（不会报错） | 源码补分页参数 |
 
-> G9 值得产品层面确认：一个租房平台如果列表页就要求登录，落地页=登录页，转化会很差。建议后端把
-> `GET /listings`、`GET /listings/{id}`、`GET /meta/filters`、`GET /files/*`（公开房源图）放开匿名。
+> 说明（曾误判，已更正）：
+> - 不要拿「源码没加鉴权依赖」推断契约允许匿名——**匿名与否以文档 4.1/4.2 的明文为准**；
+> - 但反过来，**文档比源码严格时以文档为准**：例如 4.9 要求收藏分页而源码没实现，记为源码缺口，
+>   不判前端误用。
+> - G9 原先把「文档 1.1 的通用鉴权要求」当成全站规则，与 4.1/4.2 的具体条款冲突；
+>   具体条款优先，游客可浏览。
 
 ## 2. 已经按文档改好的（前端侧，无需后端配合）
 
@@ -55,6 +61,12 @@
 | 资质提交 | `PUT /merchant/qualification` + `files: string[]` | `POST /merchant/qualification` + `files: [{object_key,file_name,file_type}]` |
 | 设置房源状态 | 返回 `{id,status}` | 文档 4.6 是 204 无正文 |
 | 管理员下架/禁用 | 返回 `{id,status}` | 204 无正文 |
+| **设施字典** | 前端自造 code（`ac`/`water`/`cook`/`hood`/`stove`/`gas`/`parking`…） | 后端 `BED_FACILITIES`/`PUBLIC_FACILITIES` 各 8 项；**写入用 code、读取返回中文名**，前端已支持双向（code 查表 + 中文名反查），编辑页回显把中文名转回 code |
+| **资质材料图** | 直接 `<img src>` | 文档 3.3 要求 `fetch` 带 Authorization 取 blob → 新组件 `components/AuthedImage.vue` |
+| **服务费** | 前端 `rent × rate × months` | 文档 4.2/5.1：`price.service_fee` 是单月、一次性，前端直接用后端金额 |
+| **支付幂等键** | 每次点击新 UUID | 文档 5.4：同一笔支付重试复用同一 key（组件内按订单缓存） |
+| **订单状态筛选** | 传 `tab`（文档未定义，源码只认 `status`） | 改为一次拉取 + 前端本地过滤与计数 |
+
 
 ## 3. 中间态与待办
 
@@ -97,7 +109,7 @@ bash / WSL 等价单行：`MOCK=0 API_TARGET=http://101.201.209.214 npm run dev 
    → 用文档 2.2 示例登录，打印 TCP、状态码、`X-Trace-Id`、是否真有 CORS 头。
 2. **逐个接口采样**：`node .probe/backend-probe.mjs`
    → 注册/登录/`meta/filters`/列表/详情/收藏/通知/错误体形态，原始 JSON 落到 `.probe/backend-samples/`。
-3. **回填缺口判定**：拿实测响应逐条改 `docs/backend-gaps.md` 的 G1–G10 ——
+3. **回填缺口判定**：拿实测响应逐条改 `docs/backend-gaps.md` 的 G1–G12 ——
    确认哪些是真缺口、哪些后端其实给了（文档没写），把 confirm 过的降级行从 `contract.ts` 删掉。
 4. **联调走查**：`MOCK=0 API_TARGET=http://101.201.209.214 npm run dev -- --port 5273`
    按 04 文档第 10.2 节的建议顺序过一遍：登录 → 列表 → 详情 → 收藏 → 下单 → 支付 → 订单流转 → 资质 → 审核。

@@ -24,13 +24,22 @@ const submitting = ref(false)
 
 const ROLE_LABEL: Record<string, string> = { tenant: '租客', merchant: '商家', admin: '管理员' }
 
+/** 后端当前没有 GET /admin/users（文档 7.3 只定义禁用/启用），404 时给出明确提示而不是静默空表 */
+const unavailable = ref(false)
+
 async function load() {
   loading.value = true
+  unavailable.value = false
   try {
     const data = await adminApi.users({ keyword: keyword.value.trim() || undefined })
     rows.value = data.items as Row[]
   } catch (err) {
-    message.error((err as Error).message)
+    const e = err as { status?: number; code?: string; message?: string }
+    if (e.status === 404 || e.code === 'NOT_FOUND') {
+      unavailable.value = true
+    } else {
+      message.error(e.message ?? '加载失败')
+    }
   } finally {
     loading.value = false
   }
@@ -100,6 +109,10 @@ onMounted(load)
     </div>
 
     <p v-if="loading && !rows.length" class="loading-hint">正在加载…</p>
+    <p v-else-if="unavailable" class="empty">
+      后端暂未提供用户列表接口（<code>GET /admin/users</code>），暂时无法在此页管理账号。<br />
+      已登记的缺口见 <code>docs/backend-gaps.md</code>。
+    </p>
     <p v-else-if="!rows.length" class="empty">没有符合条件的账号</p>
 
     <table v-else class="table">

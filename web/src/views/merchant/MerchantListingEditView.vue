@@ -6,6 +6,7 @@ import { aiApi, listingApi, upload } from '@/api'
 import { useMetaStore } from '@/stores/meta'
 import type { ListingWriteReq, PriceResp } from '@/api/types'
 import { money, tomorrow } from '@/utils/format'
+import { toFacilityCodes } from '@/utils/facilities'
 
 /**
  * 商家 · 新建 / 编辑房源 —— 结构沿用 v2 merchant-edit.html：
@@ -149,7 +150,11 @@ async function load() {
       house_type: (meta.filters?.house_types ?? []).find((h) => h.name === d.spec.house_type)?.code ?? form.house_type,
       rent_type: d.spec.rent_type,
       has_elevator: d.tags.includes('有电梯'),
-      facilities: d.facilities,
+      /* 后端读出来的是中文名，复选框的 value 是 code，这里转回 code 才能正确回显 */
+      facilities: {
+        bed: toFacilityCodes(d.facilities.bed),
+        public: toFacilityCodes(d.facilities.public),
+      },
       rent: d.price.rent,
       deposit: d.price.deposit,
       available_date: d.spec.available_date,

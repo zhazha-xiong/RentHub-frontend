@@ -46,11 +46,32 @@ async function run(fn: () => Promise<OrderDetail>, okText: string) {
   }
 }
 
+/**
+ * 支付幂等键按订单复用。
+ * 文档 5.4 明确：同一笔支付的重试要复用同一个 key —— 同 key 重复请求返回首次结果，
+ * 换一个 key 再支付会得到 409 PAYMENT_NOT_ALLOWED。旧实现每次点击都生成新 UUID，
+ * 网络超时重试时会拿到 409 而不是幂等结果。
+ */
+const payKeys = new Map<number, string>()
+
 function pay() {
   if (!order.value) return
-  /* 幂等键：同一订单重复点击不会重复生成支付流水 */
-  const key = `pay-${order.value.id}-${crypto.randomUUID()}`
-  void run(() => orderApi.pay(order.value!.id, key).then(() => orderApi.detail(id.value)), '支付成功')
+  const orderId = order.value.id
+  let key = payKeys.get(orderId)
+  if (!key) {
+    key = `pay-${orderId}-${crypto.randomUUID()}`
+    payKeys.set(orderId, key)
+  }
+  void run(
+    () =>
+      orderApi
+        .pay(orderId, key as string)
+        .then(() => {
+          payKeys.delete(orderId)
+          return orderApi.detail(id.value)
+        }),
+    '支付成功',
+  )
 }
 
 function cancel() {

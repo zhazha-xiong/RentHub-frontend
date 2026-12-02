@@ -16,13 +16,21 @@ const router = useRouter()
 const rows = ref<OrderDetail[]>([])
 const loading = ref(true)
 const tab = ref('all')
-const counts = ref<Record<string, number>>({})
 
 const modalOpen = ref(false)
 const target = ref<OrderDetail | null>(null)
 const reason = ref('')
 const reasonError = ref('')
 const submitting = ref(false)
+
+/** 与「我的订单」一致：文档 5.2 没定义列表筛选参数，改为一次拉取 + 本地过滤与计数 */
+const counts = computed<Record<string, number>>(() => {
+  const acc: Record<string, number> = { all: rows.value.length }
+  for (const o of rows.value) acc[o.status] = (acc[o.status] ?? 0) + 1
+  return acc
+})
+
+const shown = computed(() => (tab.value === 'all' ? rows.value : rows.value.filter((o) => o.status === tab.value)))
 
 const TABS = computed(() => [
   { key: 'all', label: '全部', n: counts.value.all ?? 0 },
@@ -32,13 +40,11 @@ const TABS = computed(() => [
   { key: 'rejected', label: '已拒绝', n: counts.value.rejected ?? 0 },
 ])
 
-
 async function load() {
   loading.value = true
   try {
-    const data = await orderApi.list({ tab: tab.value, limit: 50 })
+    const data = await orderApi.list({ limit: 50 })
     rows.value = data.items
-    counts.value = data.counts
   } catch (err) {
     message.error((err as Error).message)
   } finally {
@@ -49,7 +55,6 @@ async function load() {
 function pick(key: string) {
   if (tab.value === key) return
   tab.value = key
-  void load()
 }
 
 function snap(order: OrderDetail, key: string): string {
@@ -104,7 +109,7 @@ onMounted(load)
     </nav>
 
     <p v-if="loading && !rows.length" class="loading-hint">正在加载…</p>
-    <p v-else-if="!rows.length" class="empty">当前没有{{ TABS.find((t) => t.key === tab)?.label ?? '' }}订单</p>
+    <p v-else-if="!shown.length" class="empty">当前没有{{ TABS.find((t) => t.key === tab)?.label ?? '' }}订单</p>
 
     <table v-else class="table">
       <thead>
@@ -118,7 +123,7 @@ onMounted(load)
         </tr>
       </thead>
       <tbody>
-        <tr v-for="row in rows" :key="row.id">
+        <tr v-for="row in shown" :key="row.id">
           <td>
             <div class="t">
               <img :src="row.cover" :alt="row.listing_title" loading="lazy" />

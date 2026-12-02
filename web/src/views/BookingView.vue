@@ -21,10 +21,14 @@ const submitting = ref(false)
 
 const form = reactive({ months: 12, check_in_date: tomorrow(), guests: 2, phone: '', note: '' })
 
-const rate = computed(() => listing.value?.price.service_fee_rate ?? 0.05)
 const rent = computed(() => listing.value?.rent ?? 0)
 const deposit = computed(() => listing.value?.price.deposit ?? 0)
-const serviceFee = computed(() => Math.round(rent.value * rate.value * form.months))
+/**
+ * 服务费：文档 4.2 / 5.1 明确「price.service_fee 是单月服务费，与租期无关」，
+ * 下单时后端也只是 `rent × 费率`（一次性，不乘月数）。所以这里直接用后端给的金额，
+ * 不再用 rate × months 自己算（旧实现乘了月数，12 个月时会多算 12 倍）。
+ */
+const serviceFee = computed(() => listing.value?.price.service_fee ?? 0)
 const total = computed(() => rent.value * form.months + deposit.value + serviceFee.value)
 
 /** 后端接受 1~24 个月；v2 的选项就是 3/6/12/24，这里补全 1 个月的短租 */
@@ -139,7 +143,7 @@ async function submit() {
         <h2>金额明细</h2>
         <div class="row"><span>月租 {{ money(rent) }} × {{ form.months }} 个月</span><b>{{ money(rent * form.months) }}</b></div>
         <div class="row"><span>押金</span><b>{{ money(deposit) }}</b></div>
-        <div class="row"><span>服务费（月租 {{ (rate * 100).toFixed(0) }}% × {{ form.months }} 个月）</span><b>{{ money(serviceFee) }}</b></div>
+        <div class="row"><span>服务费（月租 × 费率，一次性）</span><b>{{ money(serviceFee) }}</b></div>
         <div class="total"><span>应付总额</span><b>{{ money(total) }}</b></div>
         <button class="btn" type="button" :disabled="submitting" @click="submit">
           {{ submitting ? '提交中…' : '提交订单' }}

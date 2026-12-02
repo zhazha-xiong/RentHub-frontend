@@ -120,6 +120,18 @@ export async function request<T>(config: Parameters<AxiosInstance['request']>[0]
   return res.data
 }
 
+/**
+ * 取需要鉴权的二进制资源（资质材料）并转成可在 <img> 里用的 blob URL。
+ *
+ * 文档 3.3：浏览器直接 <img src> 不会带 Authorization → 401，必须自己 fetch。
+ * 这里复用 axios 实例，所以 Bearer 注入与 401 刷新逻辑照旧生效；
+ * 传进来的 url 可能已经带 `/api/v1` 前缀，用 `baseURL: ''` 避免拼接两次。
+ */
+export async function fetchBlob(url: string): Promise<string> {
+  const res = await http.get(url, { baseURL: '', responseType: 'blob' })
+  return URL.createObjectURL(res.data as Blob)
+}
+
 /** 文件上传：multipart/form-data，字段名 file + type
  *  注意：不要手动设置 Content-Type —— 交给 axios 由 FormData 自动生成带 boundary 的头，
  *  否则后端拿不到 boundary，multipart 解析会失败。

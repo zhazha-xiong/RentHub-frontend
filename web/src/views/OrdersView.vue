@@ -14,9 +14,21 @@ const route = useRoute()
 const router = useRouter()
 
 const items = ref<OrderDetail[]>([])
-const counts = ref<Record<string, number>>({})
 const loading = ref(true)
 const tab = ref(typeof route.query.tab === 'string' ? route.query.tab : 'all')
+
+/**
+ * 状态筛选在**前端本地**做。
+ * 文档 5.2 没有定义订单列表的查询参数，后端只认 `status`（不是 `tab`），
+ * 旧实现传 `tab` 两边都不认 → 点了标签不过滤。这里改成一次拉取、本地过滤与计数。
+ */
+const counts = computed<Record<string, number>>(() => {
+  const acc: Record<string, number> = { all: items.value.length }
+  for (const o of items.value) acc[o.status] = (acc[o.status] ?? 0) + 1
+  return acc
+})
+
+const shown = computed(() => (tab.value === 'all' ? items.value : items.value.filter((o) => o.status === tab.value)))
 
 const TABS = computed(() => [
   { key: 'all', label: '全部', n: counts.value.all ?? 0 },
@@ -27,13 +39,12 @@ const TABS = computed(() => [
   { key: 'cancelled', label: '已取消', n: counts.value.cancelled ?? 0 },
 ])
 
-
 async function load(next?: string) {
   loading.value = true
   try {
-    const data = await orderApi.list({ tab: tab.value, limit: 20, ...(next ? { cursor: next } : {}) })
+    /* 不传 tab/status：文档未定义该参数，避免依赖后端未承诺的过滤能力 */
+    const data = await orderApi.list({ limit: 50, ...(next ? { cursor: next } : {}) })
     items.value = next ? [...items.value, ...data.items] : data.items
-    counts.value = data.counts
     if (!next) await router.replace({ query: tab.value === 'all' ? {} : { tab: tab.value } })
   } catch (err) {
     message.error((err as Error).message)
@@ -45,7 +56,7 @@ async function load(next?: string) {
 function pick(key: string) {
   if (tab.value === key) return
   tab.value = key
-  void load()
+  void router.replace({ query: key === 'all' ? {} : { tab: key } })
 }
 
 /** 订单快照是 Record<string, unknown>，模板里统一走这个函数取字符串（避免 unknown 直接插值） */
@@ -84,9 +95,11 @@ onMounted(() => void load())
     </nav>
 
     <p v-if="loading && !items.length" class="loading-hint">正在加载…</p>
-    <p v-else-if="!items.length" class="empty">暂无订单，<router-link to="/">去找房</router-link></p>
+    <p v-else-if="!shown.length" class="empty">
+      {{ tab === 'all' ? '暂无订单' : '该状态下没有订单' }}，<router-link to="/">去找房</router-link>
+    </p>
 
-    <article v-for="order in items" :key="order.id" class="order">
+    <article v-for="order in shown" :key="order.id" class="order">
       <div class="top">
         <span>订单号 {{ order.order_no }}</span>
         <span>{{ dateTime(order.created_at) }}</span>

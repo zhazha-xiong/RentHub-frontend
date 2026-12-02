@@ -311,7 +311,8 @@ function listingDetail(l) {
     price: {
       rent: l.rent,
       deposit: l.deposit,
-      service_fee: Math.round(l.rent * l.serviceFeeRate * (l.minLeaseMonths || 1)),
+      /* 文档 4.2：service_fee 是「单月服务费」，与租期无关（不乘月数） */
+      service_fee: Math.round(l.rent * l.serviceFeeRate),
       service_fee_rate: l.serviceFeeRate,
     },
     /* 旧版详情页 kv 需要的字段 */
@@ -893,7 +894,8 @@ api['POST /api/v1/orders'] = async ({ req, body }) => {
   const lockedByOther = S.orders.some((o) => o.listingId === l.id && ['pending', 'confirmed'].includes(o.status))
   if (lockedByOther) fail(409, CODES.LISTING_LOCKED, '该房源已被其他订单锁定')
 
-  const serviceFee = Math.round(l.rent * l.serviceFeeRate * months)
+  /* 文档 5.1：service_fee = round(rent × rate)，一次性，不乘月数 */
+  const serviceFee = Math.round(l.rent * l.serviceFeeRate)
   const id = nextId('order')
   const order = {
     id,

@@ -4,6 +4,7 @@ import { message } from 'ant-design-vue'
 import { adminApi } from '@/api'
 import type { QualificationItem } from '@/api/types'
 import { QUALIFICATION_STATUS, dateTime, QUALIFICATION_TAG as STATUS_TAG } from '@/utils/format'
+import AuthedImage from '@/components/AuthedImage.vue'
 
 /**
  * 管理员 · 资质审核 —— 结构沿用 v2 admin-review.html：
@@ -127,15 +128,13 @@ onMounted(load)
           </p>
 
           <div v-if="selected.files?.length" class="shots">
-            <a
+            <!-- 资质材料需要鉴权：组件内部 fetch 带令牌取 blob，点击在新标签打开 blob URL -->
+            <AuthedImage
               v-for="f in selected.files"
               :key="f.id"
-              :href="f.url"
-              target="_blank"
-              rel="noopener"
-            >
-              <img :src="f.url" :alt="f.file_name ?? '资质材料'" />
-            </a>
+              :src="f.url"
+              :alt="f.file_name ?? '资质材料'"
+            />
           </div>
           <p v-else class="hint">该记录没有材料。</p>
 

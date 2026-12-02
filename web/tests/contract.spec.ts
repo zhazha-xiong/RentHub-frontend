@@ -191,7 +191,8 @@ describe('订单状态机', () => {
       body: { listing_id: 107, months: 12, check_in_date: '2026-12-01' },
     })
     expect(created.status).toBe(201)
-    expect(created.data.total_amount).toBe(760000 * 12 + 760000 + Math.round(760000 * 0.05 * 12))
+    /* 文档 5.1：service_fee = round(rent × rate)，一次性，不乘月数 */
+    expect(created.data.total_amount).toBe(760000 * 12 + 760000 + Math.round(760000 * 0.05))
     expect(created.data.status).toBe('pending')
 
     const state = await api('/__mock__/state')
