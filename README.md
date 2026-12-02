@@ -30,8 +30,13 @@ npm run dev            # http://127.0.0.1:5173/ ，Vite 自动拉起假后端（
 npm run mock           # 只起假后端 :8787（给 curl / 别的工具用）
 npm run build          # 类型检查 + 生产构建 → web/dist
 npm run preview        # 预览构建产物 :4173（E2E 走这条）
-VITE_API_BASE=https://api.example.com/api/v1 npm run dev   # 接真后端
+
+# 连真后端联调（04-前端联调文档契约；走 Vite 代理，因为后端没有 CORS）
+MOCK=0 API_TARGET=http://101.201.209.214 npm run dev -- --port 5273
 ```
+
+> 前端已按《04-前端联调文档》的契约实现，与真后端的字段/错误码差异由 `web/src/api/contract.ts` 统一归一；
+> 后端尚未提供、前端暂时降级的字段记为 `docs/backend-gaps.md`（G1–G10），后端补齐后只需删对应一行。
 
 > **本地只跑 `npm run dev`，测试全部交给 CI**。受限沙箱里 `vite build` / `vitest` / `playwright` 可能报 `spawn EPERM`（esbuild 起不了子进程），这不是代码问题。
 >

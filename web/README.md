@@ -8,6 +8,7 @@
 | --- | --- |
 | 美术与页面结构 | **沿用 `legacy/v2-static`**：`src/styles/legacy.css` 与 v2 的 `style.css` 字节一致；页面 class 全部是 v2 的 `.topbar/.filters/.masonry/.info/.table/.form` 等 |
 | 组件与主题 | Ant Design Vue 4 **只用于**全局主题注入（`a-config-provider`）与 3 个确认弹窗（`a-modal`）；列表、表单、卡片都是 v2 的原生结构 |
+| 接口契约 | 以**《04-前端联调文档》**为准（真后端按它实现）。与真后端的差异全部收敛在 `src/api/contract.ts` 适配层，缺口清单见 `../docs/backend-gaps.md` |
 
 ## 1. 快速开始
 
@@ -28,39 +29,53 @@ npm run dev       # http://127.0.0.1:5173 ，Vite 自动拉起假后端（:8787�
 | 管理员 | `guanli` | `/admin/qualifications` |
 | 商家（资质待审） | `haibin` | 演示资质闸门用 |
 
-## 2. 四种启动方式
+## 2. 启动方式
+
+### 2.1 本地开发（假后端，默认）
 
 ```bash
-# ① 只跑前端（最常见）：假后端由 vite.config.ts 的插件同进程拉起
-npm run dev
-
-# ② 只跑假后端，供 curl / 别的工具用
-npm run mock                 # http://127.0.0.1:8787，端口用 PORT 覆盖
-
-# ③ 生产构建 + 预览（E2E 走的就是这条）
-npm run build                # vue-tsc --noEmit && vite build → dist/
-npm run preview              # http://127.0.0.1:4173 ，同样代理到假后端
-
-# ④ 指向真实后端（接 FastAPI 时）
-VITE_API_BASE=https://api.example.com/api/v1 npm run dev
+npm run dev            # http://127.0.0.1:5173，Vite 自动拉起假后端（:8787）
 ```
 
-> `npm run preview` 与 `dev` 都会自动拉起假后端；**不要**再手动 `node mock/server.mjs`，两个进程抢 8787 会 `EADDRINUSE`。
+### 2.2 连真后端联调（《04-前端联调文档》契约）
+
+```bash
+MOCK=0 API_TARGET=http://101.201.209.214 npm run dev -- --port 5273
+```
+
+- `MOCK=0` 不启动假后端；`API_TARGET` 把 `/api` 和 `/files` 代理到真后端；
+- **必须走代理**：真后端没有 CORS 中间件，浏览器直连会被跨域拦截（见 `../docs/backend-gaps.md` G10）；
+- 前端代码里的地址仍是 `/api/v1`，不需要改；`VITE_API_BASE` 只在前端被部署到与后端不同域名时才需要设置。
+
+> 本机若报 `listen EACCES ... :5173`，是 Windows 的 WinNAT 保留了该端口段，换 `--port 5273` 即可
+> （见 `../docs/local-dev-troubleshooting.md`）。
+
+### 2.3 其它
+
+```bash
+npm run mock           # 只起假后端（给 curl / 脚本用），端口用 MOCK_PORT 覆盖
+npm run build          # vue-tsc --noEmit && vite build → dist/
+npm run preview        # 预览构建产物 :4173（E2E 走这条，同样代理到假后端）
+```
+
+> `dev` / `preview` 会自动拉起假后端；**不要**再手动 `node mock/server.mjs`，两个进程抢 8787 会 `EADDRINUSE`。
 
 ## 3. 端口与环境变量
 
 | 端口 | 用途 | 可改 |
 | --- | --- | --- |
-| `5173` | Vite dev server | `vite.config.ts` 的 `server.port` |
-| `8787` | 假后端（`/api`、`/mock-files` 都由 Vite 代理到这里） | `MOCK_PORT` 环境变量 |
+| `5173` | Vite dev server（本机若被 WinNAT 保留，用 `--port 5273`） | `--port` |
+| `8787` | 假后端（`/api`、`/mock-files` 代理到这里） | `MOCK_PORT` |
 | `4173` | `vite preview`（E2E 固定用它） | `--port` |
 
 | 环境变量 | 作用 |
 | --- | --- |
-| `VITE_API_BASE` | 前端请求前缀，默认 `/api/v1`；接真后端改这里 |
+| `API_TARGET` | `/api` 与 `/files` 的代理目标，默认假后端 `http://127.0.0.1:8787`；联调时指向真后端 |
+| `MOCK` | 设为 `0` 时不启动假后端（联调真后端时用） |
+| `VITE_API_BASE` | 前端请求前缀，默认 `/api/v1`；只在前后端不同源且不用代理时设置 |
 | `MOCK_PORT` | 假后端端口，默认 `8787` |
-| `MOCK_ACCESS_TTL` | access token 有效期（秒），默认 900，便于测 401 刷新 |
-| `MOCK_SSE_DELAY` | SSE 每个事件的延迟，便于观察流式输出 |
+| `MOCK_ACCESS_TTL` | 假后端 access token 有效期（秒），默认 900，便于测 401 刷新 |
+| `MOCK_SSE_DELAY` | 假后端 SSE 每个事件的延迟，便于观察流式输出 |
 | `MOCK_NOW` | 假后端的「当前时间」，默认 `2026-11-05T09:00:00+08:00` |
 
 ## 4. 命令
@@ -85,7 +100,8 @@ web/
 │  ├─ styles/
 │  │  ├─ legacy.css              与 v2 style.css 同源（**不要改**）
 │  │  └─ global.css              本项目补充：.info-sticky 紧凑化、状态三色、lightbox、骨架
-│  ├─ api/                       http.ts（Bearer/401 刷新/错误规范化）、sse.ts、token.ts、index.ts、types.ts
+│  ├─ api/                       http.ts（Bearer/401 刷新/错误规范化）、contract.ts（真后端适配层）、
+│  │                             sse.ts、token.ts、index.ts、types.ts
 │  ├─ stores/                    auth（会话/计数）、meta（筛选字典）
 │  ├─ router/                    16 条路由 + requiresAuth/roles 守卫
 │  ├─ layouts/AppLayout.vue      v2 的 .topbar/.sheet/.page/.foot
@@ -163,6 +179,10 @@ web/
 | L2 类型/构建 | `vue-tsc` 严格模式 + `vite build` | `npm run typecheck` / `npm run build` |
 | L3 E2E | **只验证渲染与权限守卫，不模拟点击**：业务状态用 API 直接制造，页面侧注入令牌后断言内容；公开页（首页/详情）**也先登录**，以避开「未登录 401 被当登录过期」的已知问题 | `npm run test:e2e` |
 
+> **测试只跑假后端，不要切到真后端**：L1/L3 依赖 `/__mock__/reset`、`/__mock__/tick`、
+> `/__mock__/listings/bulk` 三个测试钩子（真后端没有），且 E2E 有写操作会污染真库。
+> 真后端联调走 `docs/backend-gaps.md` 第 5 节的人工/脚本走查。
+
 CI 的时间都花在哪（实测）：
 
 - **npm 依赖**：`actions/setup-node` 的 `cache: npm` + `npm ci --prefer-offline`（约 5s 安装）
@@ -181,8 +201,10 @@ CI 的时间都花在哪（实测）：
 | `'vite' 不是内部或外部命令` | `node_modules/.bin` 缺失（依赖不是 npm 正常装的），执行 `npm ci` 重装 |
 | `spawn EPERM`（构建或测试起不来） | 受限沙箱里 esbuild 无法 spawn 子进程。改用 CI 跑，或换到有完整权限的环境；**不是代码问题** |
 | `Executable doesn't exist .../ms-playwright` | 本地没装浏览器：`npx playwright install chromium`。注意不要把 `PLAYWRIGHT_BROWSERS_PATH` 设成 `~/...`——Actions 的 env 不展开 `~` |
-| 未登录打开首页却跳到 `/login` | 已知问题：拦截器把所有 401 当"登录过期"（待修）。先用演示账号登录 |
-| 房源图片 404 | 假后端从 `legacy/v2-static/assets` 读真实照片；删了 `legacy/` 就没图（会回退 SVG 占位） |
+| 联调时 `fetch failed` / `ECONNREFUSED` | 后端服务没起（`ECONNREFUSED` 是 TCP 层拒绝，不是 401）。服务器上 `ss -lntp \| grep ':80'`、`curl -i http://127.0.0.1/healthz`；详见 `../docs/backend-gaps.md` 第 0 节 |
+| 浏览器控制台报 CORS 错误 | 别直接写绝对地址，用 `API_TARGET` 走 Vite 代理（真后端无 CORS 中间件） |
+| 未登录打开首页却跳到 `/login` | 真后端契约下 `GET /listings` 也要求鉴权（文档 1.1），所以这是符合契约的行为；若产品要游客可浏览，需要后端放开匿名（`docs/backend-gaps.md` G9） |
+| 房源图片 404 | 假后端从 `legacy/v2-static/assets` 读真实照片；删了 `legacy/` 就没图（会回退 SVG 占位）。真后端图片走 `/files/{key}`，已由代理转发 |
 | 通知时间显示成"未来" | 说明前端自己在算时间。展示文案应读后端给的 `created_label` |
 
 > 更细的排查记录与教训见 [`../docs/local-dev-troubleshooting.md`](../docs/local-dev-troubleshooting.md)。
