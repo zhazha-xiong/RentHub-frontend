@@ -71,6 +71,23 @@ cd frontend-vue/web
 MOCK=0 API_TARGET=http://101.201.209.214 npm run dev -- --port 5273
 ```
 
+Windows **cmd** 下（PowerShell 执行策略不允许跑 `npm.ps1` 时，用这个最稳）：
+
+```bat
+cd /d C:\Users\86177\Desktop\实习实训\frontend-vue\web
+set "MOCK=0"
+set "API_TARGET=http://101.201.209.214"
+npm run dev -- --port 5273
+:: 收尾：清掉变量（或直接关掉这个 cmd 窗口）
+set "MOCK="
+set "API_TARGET="
+```
+
+> 若 PowerShell 报 `无法加载文件 ...\npm.ps1，因为在此系统上禁止运行脚本`：
+> 改用上面的 cmd，或 PowerShell 里写 `npm.cmd run dev ...`；
+> 想根治可执行 `Unblock-File C:\nvm4w\nodejs\npm.ps1`，或
+> `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`。
+
 说明：
 
 - `MOCK=0` 不启动假后端；`API_TARGET` 把 `/api` 与 `/files` 代理到真后端；
@@ -230,6 +247,7 @@ CI 的时间都花在哪（实测）：
 | `EADDRINUSE :8787` | 已有假后端在跑：`MOCK_PORT=8788 npm run dev`，或先关掉旧进程 |
 | `listen EACCES ... :5173` | Windows 的 WinNAT（Hyper-V/WSL2/Docker）把 5173 所在段保留了（常见 `5141–5240`）。换端口：`npm run dev -- --port 5273`；或管理员 `net stop winnat && net start winnat` 释放。查保留段：`netsh interface ipv4 show excludedportrange protocol=tcp`。详见 `../docs/local-dev-troubleshooting.md` |
 | `'vite' 不是内部或外部命令` | `node_modules/.bin` 缺失（依赖不是 npm 正常装的），执行 `npm ci` 重装 |
+| `无法加载文件 ...\npm.ps1，因为在此系统上禁止运行脚本` | PowerShell 执行策略拦了 npm 的 `.ps1` 入口（RemoteSigned 也会拦带“来自 Internet”标记的文件）。改用 **cmd** 执行（见 2.2 的 bat 写法），或 PowerShell 里用 `npm.cmd run dev ...`；根治：`Unblock-File C:\nvm4w\nodejs\npm.ps1` 或 `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` |
 | `spawn EPERM`（构建或测试起不来） | 受限沙箱里 esbuild 无法 spawn 子进程。改用 CI 跑，或换到有完整权限的环境；**不是代码问题** |
 | `Executable doesn't exist .../ms-playwright` | 本地没装浏览器：`npx playwright install chromium`。注意不要把 `PLAYWRIGHT_BROWSERS_PATH` 设成 `~/...`——Actions 的 env 不展开 `~` |
 | 联调时 `fetch failed` / `ECONNREFUSED` | 后端服务没起（`ECONNREFUSED` 是 TCP 层拒绝，不是 401）。服务器上 `ss -lntp \| grep ':80'`、`curl -i http://127.0.0.1/healthz`；详见 `../docs/backend-gaps.md` 第 0 节 |
