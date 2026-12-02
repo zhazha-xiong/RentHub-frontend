@@ -65,11 +65,25 @@
 
 ## 4. 联调怎么跑
 
-```bash
-# 前提：后端 80 端口已启动
-cd web
-MOCK=0 API_TARGET=http://101.201.209.214 npm run dev -- --port 5273
+**目录**：`frontend-vue/web/`（仓库的 `web/`，有 `package.json` 的那层）。
+
+```powershell
+## 前提：后端 80 端口已启动（curl.exe -i http://101.201.209.214/healthz 返回 200）
+cd C:\Users\86177\Desktop\实习实训\frontend-vue\web
+
+# 首次或依赖损坏时
+npm ci
+
+# 启动：不启用假后端，/api 与 /files 代理到真后端（PowerShell 写法）
+$env:MOCK       = '0'
+$env:API_TARGET = 'http://101.201.209.214'
+npm run dev -- --port 5273
+
+# 验证：浏览器打开 http://127.0.0.1:5273/ 登录；Ctrl+C 停止后用下面命令清理环境变量
+Remove-Item Env:MOCK, Env:API_TARGET
 ```
+
+bash / WSL 等价单行：`MOCK=0 API_TARGET=http://101.201.209.214 npm run dev -- --port 5273`
 
 - `/api` 与 `/files` 都代理到真后端，绕开 CORS；
 - 前端代码里的 `VITE_API_BASE` 仍是 `/api/v1`，不用改；

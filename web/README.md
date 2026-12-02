@@ -39,13 +39,44 @@ npm run dev            # http://127.0.0.1:5173，Vite 自动拉起假后端（:8
 
 ### 2.2 连真后端联调（《04-前端联调文档》契约）
 
+**目录**：所有命令都在 **`frontend-vue/web/`**（即仓库的 `web/` 目录，有 `package.json` 的那一层）执行。
+
+```powershell
+# ---- ① 前置（只需一次）----
+cd C:\Users\86177\Desktop\实习实训\frontend-vue\web    # 仓库路径按你的位置调整
+npm ci                                                 # 首次或 node_modules 损坏时
+
+# ---- ② 确认后端可用（可选，但强烈建议先跑）----
+#   期望 200 + {"status":"ok",...}；ECONNREFUSED 说明后端没起，别继续
+curl.exe -i http://101.201.209.214/healthz
+
+# ---- ③ 启动前端并联调到真后端（PowerShell 写法）----
+$env:MOCK       = '0'
+$env:API_TARGET = 'http://101.201.209.214'
+npm run dev -- --port 5273
+
+# ---- ④ 验证 ----
+#   浏览器打开 http://127.0.0.1:5273/ ，用文档里的账号登录
+#   终端里出现 "Local: http://127.0.0.1:5273/"，且 ③ 里没有再启动假后端
+
+# ---- ⑤ 收尾 ----
+#   Ctrl+C 停止 dev server；然后清掉本次会话的环境变量，避免下次误连真后端
+Remove-Item Env:MOCK, Env:API_TARGET
+```
+
+bash / Git Bash / WSL 下是等价的单行写法：
+
 ```bash
+cd frontend-vue/web
 MOCK=0 API_TARGET=http://101.201.209.214 npm run dev -- --port 5273
 ```
 
-- `MOCK=0` 不启动假后端；`API_TARGET` 把 `/api` 和 `/files` 代理到真后端；
+说明：
+
+- `MOCK=0` 不启动假后端；`API_TARGET` 把 `/api` 与 `/files` 代理到真后端；
 - **必须走代理**：真后端没有 CORS 中间件，浏览器直连会被跨域拦截（见 `../docs/backend-gaps.md` G10）；
-- 前端代码里的地址仍是 `/api/v1`，不需要改；`VITE_API_BASE` 只在前端被部署到与后端不同域名时才需要设置。
+- 前端代码里的地址仍是 `/api/v1`，不需要改；`VITE_API_BASE` 只在前端与后端不同域名且不用代理时才设置；
+- 环境变量只作用于**当前终端会话**，不会污染仓库文件。
 
 > 本机若报 `listen EACCES ... :5173`，是 Windows 的 WinNAT 保留了该端口段，换 `--port 5273` 即可
 > （见 `../docs/local-dev-troubleshooting.md`）。
