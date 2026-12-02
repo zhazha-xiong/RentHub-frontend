@@ -42,9 +42,12 @@ C:\Users\86177\Desktop\实习实训\frontend-vue\web> npm run dev
 > `npm run dev` 会由 `vite.config.ts` 的插件**自动拉起假后端**（:8787），不需要另开进程。
 > 本机若报 `listen EACCES ... :5173`，是 Windows 的 WinNAT 保留了该端口段，改用 `npm run dev -- --port 5273`。
 
-## 2. 联调（真后端 + 前端）
+## 2. 连真后端（前端只负责呈现，不负责启动后端）
 
-### 2.1 先确认后端在不在
+> 后端由后端同学部署与启动，**本机不启动、也不安装** Python/PostgreSQL/Redis。
+> 前端这一侧只做两件事：把请求代理过去，然后验收各页面的呈现。
+
+### 2.1 确认后端已经可用
 
 在 `web/` 目录的 cmd 窗口里：
 
@@ -52,75 +55,24 @@ C:\Users\86177\Desktop\实习实训\frontend-vue\web> npm run dev
 C:\Users\86177\Desktop\实习实训\frontend-vue\web> curl.exe -i http://101.201.209.214/healthz
 ```
 
-- 返回 `200` + `{"status":"ok",...}` → 后端已在跑，直接做 2.3；
-- 返回 `ECONNREFUSED` / `fetch failed` → 后端没起，做 2.2。
+- `200` + `{"status":"ok",...}` → 后端正常，继续 2.2；
+- `ECONNREFUSED` / `fetch failed` → **后端没起**。这不是前端问题，找后端同学确认服务与端口，
+  也可参照 [`docs/backend-gaps.md`](docs/backend-gaps.md) 第 0 节的排查清单（`ss -lntp | grep :80` 等）。
 
-### 2.2 启动真后端（在服务器上，SSH）
-
-> **本机起不了**：后端要求 Python `>=3.11,<3.12`（本机只有 3.9/3.13/3.14），且必需 PostgreSQL + Redis
-> （本机都没装，服务器的 5432/6379 也未对外放行）。所以必须在服务器上起。
-
-第一步，在本机 cmd 里登录服务器：
-
-```bat
-C:\Users\86177\Desktop\实习实训\frontend-vue\web> ssh root@101.201.209.214
-```
-
-第二步，在服务器上按顺序粘贴（整段可以一次贴）：
-
-```bash
-# 0) 找到后端代码目录（没有就先上传/克隆到这个路径）
-ls -d /opt/*RentHub* /root/*RentHub* 2>/dev/null
-
-cd /opt/RentHub-backend-main          # ← 改成上一步看到的实际路径
-
-# 1) 创建虚拟环境并装依赖（需要 python3.11）
-python3.11 -m venv .venv
-. .venv/bin/activate
-pip install -e .
-
-# 2) 生成 .env 并填 4 个必填项
-cp -n .env.example .env
-python - <<'PY'
-import secrets
-print("JWT_SECRET=" + secrets.token_hex(32))
-print("MEDIA_SIGN_SECRET=" + secrets.token_hex(32))
-PY
-vi .env      # 必填：DATABASE_URL、REDIS_URL、JWT_SECRET、MEDIA_SIGN_SECRET
-
-# 3) 建表 + 灌种子数据（演示账号来自 app/../scripts/seed.py）
-alembic upgrade head
-python -m scripts.seed
-
-# 4) 启动服务（前台运行；关掉这个 SSH 窗口就停）
-uvicorn app.main:app --host 0.0.0.0 --port 8000
-```
-
-第三步，**另开一个 SSH 窗口**验证（不要关掉第 4 步那个窗口）：
-
-```bash
-curl -s http://127.0.0.1:8000/healthz; echo
-```
-
-> 想直接用文档里的 80 端口：让 nginx 把 80 反代到 `127.0.0.1:8000`；
-> 或 root 身份 `uvicorn app.main:app --host 0.0.0.0 --port 80`。端口变了不影响前端，只改 `API_TARGET`。
-
-### 2.3 前端连上去
-
-回到本机 `web/` 目录的 cmd 窗口：
+### 2.2 前端连上去
 
 ```bat
 C:\Users\86177\Desktop\实习实训\frontend-vue\web> set "MOCK=0"
 C:\Users\86177\Desktop\实习实训\frontend-vue\web> set "API_TARGET=http://101.201.209.214"
 
-:: 后端若起在 8000 且没走 nginx，则改成：
+:: 后端若没走 nginx、直接起在 8000，则改成：
 ::   set "API_TARGET=http://101.201.209.214:8000"
 
 C:\Users\86177\Desktop\实习实训\frontend-vue\web> npm run dev -- --port 5273
 ```
 
-浏览器打开 **http://127.0.0.1:5273/** ，用文档里的账号登录（示例 `tenant01 / Passw0rd123`）。
-终端出现 `Local: http://127.0.0.1:5273/` 且**没有**再启动假后端即为成功。
+浏览器打开 **http://127.0.0.1:5273/** ，用后端提供的账号登录。
+终端出现 `Local: http://127.0.0.1:5273/`、且**没有**再启动假后端，即为连上。
 
 收尾（Ctrl+C 停掉后）：
 
@@ -129,6 +81,27 @@ C:\Users\86177\Desktop\实习实训\frontend-vue\web> set "MOCK="
 C:\Users\86177\Desktop\实习实训\frontend-vue\web> set "API_TARGET="
 ```
 
+### 2.3 连上之后，按这个清单验收前端呈现
+
+| # | 页面 | 看什么 |
+| --- | --- | --- |
+| 1 | `/` 找房列表 | 瀑布流卡片有图有价；筛选（位置/租金/房型/类型/更多）点了有结果；排序可用；底部继续加载 |
+| 2 | `/listings/:id` 详情 | 图集可切换（计数 1/N）；描述与租约四项；位置三行；卧室/公共设施两栏；相关推荐 3 套；右侧 sticky 信息栏不滚屏即可读完 |
+| 3 | 收藏 | 点收藏后列表出现；取消后消失；计数同步 |
+| 4 | `/booking/:id` 下单 | 房源摘要、租期、入住日期、人数、联系方式、备注；金额四行加总 = 总额 |
+| 5 | `/orders`、`/orders/:id` | 订单头（号/时间/状态三色）、内容、金额、按状态出现的操作按钮；状态流水与支付流水 |
+| 6 | `/notifications` | 未读角标、类型标签、点击已读并跳转 |
+| 7 | `/me` 个人信息 | 账号只读、昵称可改（后端 `PATCH /users/me`）、资料完整度、改密 |
+| 8 | 商家端 | 房源表格（状态三色、上下架）、编辑页（设施复选、图片、AI 参考价抽屉）、订单接单/拒单、资质提交与审核记录 |
+| 9 | 管理员端 | 资质审核（左表右详情、驳回原因 ≥10 字）、房源强制下架、用户禁用/启用 |
+| 10 | 越权 | 租客打开商家端被守卫送回首页；未登录打开受保护页跳登录 |
+
+呈现异常时先分两类：
+
+- **字段缺失/降级** → 大概率是后端缺口 G1–G10，核对 [`docs/backend-gaps.md`](docs/backend-gaps.md) 第 1 节，
+  不要改页面；
+- **接口报错** → 看 `X-Trace-Id`（响应头与错误体都有），连同请求路径一并报给后端同学。
+
 ### 2.4 说明
 
 - `MOCK=0` 不启动假后端；`API_TARGET` 把 `/api` 与 `/files` 代理到真后端；
@@ -136,7 +109,7 @@ C:\Users\86177\Desktop\实习实训\frontend-vue\web> set "API_TARGET="
 - 前端代码里的地址仍是 `/api/v1`，不用改；`VITE_API_BASE` 只在前后端不同域名且不用代理时才设置；
 - 环境变量只作用于**当前窗口**，不会写进仓库文件。
 
-其它终端的等价写法（只替换 2.3 的启动命令）：
+其它终端的等价写法（只替换 2.2 的启动命令）：
 
 ```powershell
 # PowerShell（npm 若被执行策略拦，写 npm.cmd）
