@@ -1,9 +1,25 @@
 /**
- * 接口门面：按技术文档第 5 章的业务域分组
+ * 接口门面：按业务域分组。视图层只 import 这里的 `api`，不直接碰 axios / fetch。
  *
- * 视图层只 import 这里的 `api`，不直接碰 axios / fetch。
+ * 与真后端的差异全部由 `./contract` 归一（错误码、details 形态、收藏接口、订单字段名、
+ * 通知字段名、缺失字段降级）。页面拿到的类型与 `types.ts` 一致，因此后端补齐字段时
+ * **只需动 contract.ts 的对应一行**，页面无需修改。缺口清单见 docs/backend-gaps.md。
  */
 import { request, upload } from './http'
+import {
+  adaptListingCard,
+  adaptListingDetail,
+  adaptListingPage,
+  adaptNoticePage,
+  adaptOrderCreateBody,
+  adaptOrderDetail,
+  adaptOrderPage,
+  adaptQualificationFiles,
+  objectKeyOf,
+  type RawListingCard,
+  type RawListingDetail,
+  type RawListingPage,
+} from './contract'
 import type {
   FiltersResp,
   ListingCard,
@@ -15,7 +31,6 @@ import type {
   MeResp,
   Notice,
   OrderCreateReq,
-  OrderDetail,
   Page,
   Payment,
   PriceResp,
@@ -27,11 +42,30 @@ import type {
 
 /* ---------------- 认证 ---------------- */
 export const authApi = {
-  register: (body: RegisterReq) => request<LoginResp>({ url: '/auth/register', method: 'POST', data: body }),
+  /**
+   * 注册。真后端 `POST /auth/register` 只返回 { id, account, role, nickname }（不发令牌，gaps #8），
+   * 这里在缺令牌时自动补一次登录，保持「注册即登录」的体验；后端将来若直接返回令牌，
+   * 这段会自动走上面那个分支，不需要改。
+   */
+  register: async (body: RegisterReq): Promise<LoginResp> => {
+    const resp = await request<Partial<LoginResp> & { id?: number; account?: string; nickname?: string }>({
+      url: '/auth/register',
+      method: 'POST',
+      data: body,
+    })
+    if (resp.access_token && resp.refresh_token) return resp as LoginResp
+    return request<LoginResp>({
+      url: '/auth/login',
+      method: 'POST',
+      data: { account: body.account, password: body.password, role: body.role },
+    })
+  },
   login: (body: LoginReq) => request<LoginResp>({ url: '/auth/login', method: 'POST', data: body }),
   me: () => request<MeResp>({ url: '/auth/me', method: 'GET' }),
+  updateProfile: (body: { nickname?: string; phone?: string; avatar_object_key?: string }) =>
+    request<MeResp>({ url: '/users/me', method: 'PATCH', data: body }),
   changePassword: (body: { old_password: string; new_password: string }) =>
-    request<{ ok: boolean }>({ url: '/auth/password', method: 'PUT', data: body }),
+    request<void>({ url: '/auth/password', method: 'PUT', data: body }),
   logout: () => request<void>({ url: '/auth/logout', method: 'POST' }),
 }
 
@@ -43,36 +77,66 @@ export const metaApi = {
 
 /* ---------------- 房源 ---------------- */
 export const listingApi = {
-  list: (query: ListingQuery = {}) => request<Page<ListingCard>>({ url: '/listings', method: 'GET', params: query }),
-  detail: (id: number | string) => request<ListingDetail>({ url: `/listings/${id}`, method: 'GET' }),
+  list: async (query: ListingQuery = {}) => {
+    const raw = await request<RawListingPage>({ url: '/listings', method: 'GET', params: query })
+    return adaptListingPage(raw)
+  },
+  detail: async (id: number | string) => {
+    const raw = await request<RawListingDetail>({ url: `/listings/${id}`, method: 'GET' })
+    return adaptListingDetail(raw)
+  },
   create: (body: ListingWriteReq) => request<{ id: number; status: string }>({ url: '/listings', method: 'POST', data: body }),
   update: (id: number | string, body: ListingWriteReq) =>
     request<{ id: number; status: string }>({ url: `/listings/${id}`, method: 'PUT', data: body }),
   setStatus: (id: number | string, status: 'online' | 'offline') =>
-    request<{ id: number; status: string }>({ url: `/listings/${id}/status`, method: 'PATCH', data: { status } }),
+    request<void>({ url: `/listings/${id}/status`, method: 'PATCH', data: { status } }),
+  remove: (id: number | string) => request<void>({ url: `/listings/${id}`, method: 'DELETE' }),
 }
 
-/* ---------------- 收藏 ---------------- */
+/* ---------------- 收藏 ----------------
+ * 文档 4.9：POST /favorites/{listing_id} 收藏、DELETE 同路径取消，均 204、均幂等。
+ * 旧的 POST /favorites + {listing_id,on} 在真后端上会 404（gaps #9）。
+ */
 export const favoriteApi = {
-  list: (query: { limit?: number; cursor?: string } = {}) => request<Page<ListingCard>>({ url: '/favorites', method: 'GET', params: query }),
-  toggle: (listingId: number, on: boolean) =>
-    request<{ listing_id: number; favorited: boolean; count: number }>({
-      url: '/favorites',
-      method: 'POST',
-      data: { listing_id: listingId, on },
-    }),
+  list: async (query: { limit?: number; cursor?: string } = {}) => {
+    const raw = await request<RawListingPage>({ url: '/favorites', method: 'GET', params: query })
+    const page = adaptListingPage(raw)
+    return { items: page.items, next_cursor: page.next_cursor } as Page<ListingCard>
+  },
+  toggle: async (listingId: number, on: boolean) => {
+    await request<void>({ url: `/favorites/${listingId}`, method: on ? 'POST' : 'DELETE' })
+    return { listing_id: listingId, favorited: on }
+  },
 }
 
 /* ---------------- 订单与支付 ---------------- */
 export const orderApi = {
-  create: (body: OrderCreateReq) => request<OrderDetail>({ url: '/orders', method: 'POST', data: body }),
-  list: (query: { tab?: string; limit?: number; cursor?: string } = {}) =>
-    request<Page<OrderDetail> & { counts: Record<string, number> }>({ url: '/orders', method: 'GET', params: query }),
-  detail: (id: number | string) => request<OrderDetail>({ url: `/orders/${id}`, method: 'GET' }),
-  confirm: (id: number | string) => request<OrderDetail>({ url: `/orders/${id}/confirm`, method: 'POST' }),
-  reject: (id: number | string, reason: string) => request<OrderDetail>({ url: `/orders/${id}/reject`, method: 'POST', data: { reason } }),
-  complete: (id: number | string) => request<OrderDetail>({ url: `/orders/${id}/complete`, method: 'POST' }),
-  cancel: (id: number | string, reason?: string) => request<OrderDetail>({ url: `/orders/${id}/cancel`, method: 'POST', data: { reason } }),
+  create: async (body: OrderCreateReq) => {
+    const raw = await request<Record<string, unknown> & { id: number }>({
+      url: '/orders',
+      method: 'POST',
+      data: adaptOrderCreateBody(body),
+    })
+    return adaptOrderDetail(raw)
+  },
+  list: async (query: { tab?: string; limit?: number; cursor?: string } = {}) => {
+    const raw = await request<Page<Record<string, unknown> & { id: number }> & { counts?: Record<string, number> }>({
+      url: '/orders',
+      method: 'GET',
+      params: query,
+    })
+    return adaptOrderPage(raw)
+  },
+  detail: async (id: number | string) => {
+    const raw = await request<Record<string, unknown> & { id: number }>({ url: `/orders/${id}`, method: 'GET' })
+    return adaptOrderDetail(raw)
+  },
+  confirm: async (id: number | string) => adaptOrderDetail(await request({ url: `/orders/${id}/confirm`, method: 'POST' })),
+  reject: async (id: number | string, reason: string) =>
+    adaptOrderDetail(await request({ url: `/orders/${id}/reject`, method: 'POST', data: { reason } })),
+  complete: async (id: number | string) => adaptOrderDetail(await request({ url: `/orders/${id}/complete`, method: 'POST' })),
+  cancel: async (id: number | string, reason?: string) =>
+    adaptOrderDetail(await request({ url: `/orders/${id}/cancel`, method: 'POST', data: { reason } })),
   pay: (id: number | string, idempotencyKey: string) =>
     request<Payment>({ url: `/orders/${id}/pay`, method: 'POST', headers: { 'Idempotency-Key': idempotencyKey } }),
   payments: (id: number | string, query: { limit?: number; cursor?: string } = {}) =>
@@ -81,8 +145,14 @@ export const orderApi = {
 
 /* ---------------- 通知 ---------------- */
 export const noticeApi = {
-  list: (query: { is_read?: boolean; limit?: number; cursor?: string } = {}) =>
-    request<Page<Notice> & { unread: number }>({ url: '/notifications', method: 'GET', params: query }),
+  list: async (query: { is_read?: boolean; limit?: number; cursor?: string } = {}) => {
+    const raw = await request<{ items?: Notice[]; next_cursor?: string | null; unread_count?: number; unread?: number }>({
+      url: '/notifications',
+      method: 'GET',
+      params: query,
+    })
+    return adaptNoticePage(raw)
+  },
   read: (id: number) => request<void>({ url: `/notifications/${id}/read`, method: 'POST' }),
   readAll: () => request<void>({ url: '/notifications/read-all', method: 'POST' }),
 }
@@ -90,56 +160,115 @@ export const noticeApi = {
 /* ---------------- 管理员 ---------------- */
 export const adminApi = {
   qualifications: (status?: string) =>
-    request<{ items: QualificationItem[] }>({ url: '/admin/qualifications', method: 'GET', params: status ? { status } : {} }),
+    request<{ items: QualificationItem[]; next_cursor?: string | null }>({
+      url: '/admin/qualifications',
+      method: 'GET',
+      params: status ? { status } : {},
+    }),
   approve: (id: number) => request<{ id: number; status: string }>({ url: `/admin/qualifications/${id}/approve`, method: 'POST' }),
   reject: (id: number, reason: string) =>
     request<{ id: number; status: string }>({ url: `/admin/qualifications/${id}/reject`, method: 'POST', data: { reason } }),
-  listings: (query: { keyword?: string; status?: string } = {}) =>
-    request<{ items: { id: number; title: string; merchant_name: string; region_name: string; rent: number; status: string; published_at: string | null }[] }>({
-      url: '/admin/listings',
+  listings: async (query: { keyword?: string; status?: string } = {}) => {
+    const raw = await request<{
+      items: {
+        id: number
+        title: string
+        merchant_name?: string
+        region_name?: string
+        rent: number
+        status: string
+        published_at?: string | null
+      }[]
+      next_cursor?: string | null
+    }>({ url: '/admin/listings', method: 'GET', params: query })
+    return {
+      items: (raw.items ?? []).map((i) => ({
+        ...i,
+        merchant_name: i.merchant_name ?? '',
+        region_name: i.region_name ?? '',
+        published_at: i.published_at ?? null,
+      })),
+    }
+  },
+  offline: (id: number, reason: string) =>
+    request<void>({ url: `/admin/listings/${id}/offline`, method: 'POST', data: { reason } }),
+  users: (query: { keyword?: string } = {}) =>
+    request<{ items: (User & { created_at?: string })[]; next_cursor?: string | null }>({
+      url: '/admin/users',
       method: 'GET',
       params: query,
     }),
-  offline: (id: number, reason: string) => request<{ id: number; status: string }>({ url: `/admin/listings/${id}/offline`, method: 'POST', data: { reason } }),
-  users: (query: { keyword?: string } = {}) =>
-    request<{ items: (User & { created_at?: string })[] }>({ url: '/admin/users', method: 'GET', params: query }),
-  disable: (id: number, reason: string) => request<{ id: number; status: string }>({ url: `/admin/users/${id}/disable`, method: 'POST', data: { reason } }),
-  enable: (id: number) => request<{ id: number; status: string }>({ url: `/admin/users/${id}/enable`, method: 'POST' }),
+  disable: (id: number, reason: string) =>
+    request<void>({ url: `/admin/users/${id}/disable`, method: 'POST', data: { reason } }),
+  enable: (id: number) => request<void>({ url: `/admin/users/${id}/enable`, method: 'POST' }),
 }
 
 /* ---------------- 商家 ---------------- */
 export const merchantApi = {
-  /* 文档未定义该接口，属契约补充：商家查看自己全部状态的房源 */
-  listings: (query: { status?: string; keyword?: string } = {}) =>
-    request<{
-      items: (ListingCard & { status: string; view_count: number; favorite_count: number; published_at: string | null })[]
-      counts: Record<string, number>
-    }>({ url: '/merchant/listings', method: 'GET', params: query }),
-  summary: () => request<{ listings: number; online: number; pending_orders: number; qualification_status: string }>({
-    url: '/merchant/summary',
-    method: 'GET',
-  }),
-  qualification: () =>
-    request<{ id?: number; legal_name?: string; status: string; files: { id: number; url: string; file_name?: string }[]; submitted_at?: string | null; reviewed_at?: string | null; reject_reason?: string | null }>({
-      url: '/merchant/qualification',
+  /* 文档 4.8 是 GET /listings/mine（商家看自己全部状态）；/merchant/listings 是旧的补充接口 */
+  listings: async (query: { status?: string; keyword?: string } = {}) => {
+    const raw = await request<RawListingPage & { counts?: Record<string, number> }>({
+      url: '/listings/mine',
+      method: 'GET',
+      params: query,
+    })
+    return {
+      items: raw.items?.map((i) => {
+        const card = adaptListingCard(i as RawListingCard)
+        const extra = i as unknown as { status?: string; view_count?: number; favorite_count?: number }
+        return {
+          ...card,
+          status: extra.status ?? 'online',
+          view_count: extra.view_count ?? 0,
+          favorite_count: extra.favorite_count ?? 0,
+        }
+      }) ?? [],
+      counts: raw.counts ?? {},
+    }
+  },
+  summary: () =>
+    request<{ listings: number; online: number; pending_orders: number; qualification_status: string }>({
+      url: '/merchant/summary',
       method: 'GET',
     }),
-  saveQualification: (body: { legal_name: string; files: string[] }) =>
-    request<{ id: number; status: string }>({ url: '/merchant/qualification', method: 'PUT', data: body }),
+  qualification: () =>
+    request<{
+      id?: number
+      legal_name?: string
+      shop_name?: string | null
+      status: string
+      files: { id: number; url: string; file_name?: string }[]
+      submitted_at?: string | null
+      reviewed_at?: string | null
+      reject_reason?: string | null
+    }>({ url: '/merchant/qualification', method: 'GET' }),
+  /** 文档 6.2 是 POST；body.files 需 [{object_key,file_name,file_type}]（gaps #7） */
+  saveQualification: (body: { legal_name: string; files: string[]; shop_name?: string; contact_phone?: string; shop_intro?: string }) =>
+    request<{ id: number; status: string }>({
+      url: '/merchant/qualification',
+      method: 'POST',
+      data: {
+        legal_name: body.legal_name,
+        shop_name: body.shop_name,
+        contact_phone: body.contact_phone,
+        shop_intro: body.shop_intro,
+        files: adaptQualificationFiles(body.files),
+      },
+    }),
 }
 
 /* ---------------- AI ---------------- */
 export const aiApi = {
   messages: (sessionId: number) =>
-    request<{ items: { role: 'user' | 'assistant'; content: string; payload: Record<string, unknown>; created_at: string }[]; context: Record<string, unknown> }>({
-      url: `/ai/sessions/${sessionId}/messages`,
-      method: 'GET',
-    }),
+    request<{
+      items: { id?: number; role: 'user' | 'assistant'; content: string; payload: Record<string, unknown>; created_at: string }[]
+      context?: Record<string, unknown>
+    }>({ url: `/ai/sessions/${sessionId}/messages`, method: 'GET' }),
   priceReference: (body: { listing_id?: number; region_code?: string; rooms?: number; area?: number }) =>
     request<PriceResp>({ url: '/ai/price-reference', method: 'POST', data: body }),
   copy: (body: { listing_id: number; field: 'title' | 'description' }) =>
     request<{ candidates: { text: string; valid: boolean }[] }>({ url: '/ai/copy', method: 'POST', data: body }),
 }
 
-export { upload }
-export type { UploadResp }
+export { upload, objectKeyOf }
+export type { ListingCard, ListingDetail, UploadResp }

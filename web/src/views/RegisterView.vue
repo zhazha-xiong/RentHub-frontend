@@ -42,7 +42,7 @@ async function submit() {
   } catch (err) {
     const apiErr = err as ApiError
     fieldErrors.value = apiErr.fieldErrors ?? {}
-    errorText.value = apiErr.code === 'AUTH_ACCOUNT_TAKEN' ? '该账号已被注册' : apiErr.message
+    errorText.value = apiErr.code === 'AUTH_ACCOUNT_EXISTS' ? '该账号已被注册' : apiErr.message
   } finally {
     loading.value = false
   }

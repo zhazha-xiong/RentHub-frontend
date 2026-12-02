@@ -15,12 +15,13 @@ const form = reactive({ role: 'tenant' as Role, account: '', password: '', remem
 const loading = ref(false)
 const errorText = ref('')
 
-/** 技术文档里的错误码 → 用户能看懂的文案（登录失败锁定不是假文案） */
+/** 错误码用《04-前端联调文档》1.5 节的码（假后端也已对齐，不再有两套） */
 const ERROR_TEXT: Record<string, string> = {
-  AUTH_INVALID_CREDENTIALS: '账号或密码错误',
+  AUTH_INVALID_CREDENTIAL: '账号或密码错误',
   AUTH_ROLE_MISMATCH: '登录入口与账号角色不符，请切换到正确的入口',
   AUTH_LOCKED: '连续 5 次密码错误，账号已锁定 15 分钟',
   AUTH_ACCOUNT_DISABLED: '账号已被禁用，请联系管理员',
+  AUTH_FORBIDDEN: '无权访问该入口',
 }
 
 const ROLE_TABS: { key: Role; tab: string; account: string }[] = [

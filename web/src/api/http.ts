@@ -12,6 +12,7 @@
 import axios, { AxiosError, type AxiosInstance, type InternalAxiosRequestConfig } from 'axios'
 import type { ApiErrorBody, LoginResp, UploadResp } from './types'
 import { clearTokens, getAccessToken, getRefreshToken, notifyUnauthorized, setTokens } from './token'
+import { fieldErrorsFrom } from './contract'
 
 export const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? '/api/v1'
 
@@ -29,12 +30,8 @@ export class ApiError extends Error {
     this.status = opts.status ?? 0
     this.details = opts.details ?? null
     this.traceId = opts.traceId ?? ''
-    this.fieldErrors = {}
-    if (Array.isArray(this.details)) {
-      for (const d of this.details as { field?: string; message?: string }[]) {
-        if (d?.field) this.fieldErrors[d.field] = d.message ?? '校验未通过'
-      }
-    }
+    /* 文档形态 details.fields{} 与旧形态 [{field,message}] 都支持（见 contract.fieldErrorsFrom） */
+    this.fieldErrors = fieldErrorsFrom(this.details)
   }
 }
 
@@ -54,7 +51,7 @@ let refreshing: Promise<string> | null = null
 
 async function refreshAccessToken(): Promise<string> {
   const refresh = getRefreshToken()
-  if (!refresh) throw new ApiError('登录已过期，请重新登录', { code: 'AUTH_TOKEN_MISSING', status: 401 })
+  if (!refresh) throw new ApiError('登录已过期，请重新登录', { code: 'AUTH_REQUIRED', status: 401 })
   if (!refreshing) {
     refreshing = axios
       .post<LoginResp>(`${API_BASE}/auth/refresh`, { refresh_token: refresh })
@@ -106,7 +103,7 @@ http.interceptors.response.use(
       } catch {
         clearTokens()
         notifyUnauthorized()
-        throw new ApiError('登录已过期，请重新登录', { code: 'AUTH_TOKEN_EXPIRED', status: 401 })
+        throw new ApiError('登录已过期，请重新登录', { code: 'AUTH_REQUIRED', status: 401 })
       }
     }
     if (status === 401 && !isAuthCall) {
