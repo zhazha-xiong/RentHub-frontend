@@ -20,12 +20,22 @@ const MOCK_TARGET = `http://127.0.0.1:${MOCK_PORT}`
 const API_TARGET = process.env.API_TARGET || MOCK_TARGET
 const ENABLE_MOCK = process.env.MOCK !== '0'
 
-const proxy = {
+/**
+ * 代理规则：
+ *   /api   → 业务接口
+ *   /files → 需鉴权的私有材料（资质原件，前端用 fetch 带令牌取 blob）
+ *   /media → 后端返回的公开资源（房源图，`cover`/`images` 就是 `/media/...` 的绝对路径）
+ *            —— 后端给的是绝对路径，前端不代理就取不到；这是前端配置职责，
+ *               与"后端有没有真的放图"无关（当前实测该路径 404，属后端资源缺失）
+ *   /mock-files → 仅假后端模式才注册，避免 MOCK=0 时还往死端口发请求（ECONNREFUSED 噪音）
+ */
+const proxy: Record<string, { target: string; changeOrigin: boolean }> = {
   '/api': { target: API_TARGET, changeOrigin: true },
-  /* 真后端的材料/图片：GET /files/{key}（需鉴权，浏览器带 Authorization 由前端 fetch 触发） */
   '/files': { target: API_TARGET, changeOrigin: true },
-  /* 假后端的图片：只在用 mock 时有意义 */
-  '/mock-files': { target: MOCK_TARGET, changeOrigin: false },
+  '/media': { target: API_TARGET, changeOrigin: true },
+}
+if (ENABLE_MOCK) {
+  proxy['/mock-files'] = { target: MOCK_TARGET, changeOrigin: false }
 }
 
 /**

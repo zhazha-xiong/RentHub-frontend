@@ -1,8 +1,10 @@
 /**
  * 前端用到的「装饰图」地址
  *
- * 房源图片一律由假后端返回（/mock-files/...，见 web/mock/data/photos.mjs），
- * 前端不硬编码任何房源图。这里只放不依赖后端的 UI 装饰图（登录页左栏那张）。
- * 接真后端或做生产构建时，把这里换成 CDN / public 下的静态资源即可，页面不用改。
+ * 只放**不依赖后端**的 UI 装饰图（登录页左栏那张），随前端静态资源一起发布（`public/assets/`）。
+ * 之前这里指向 `/mock-files/...`（假后端专属路径），接真后端时 MOCK=0 会 ECONNREFUSED，
+ * 属于前端缺陷，已改为本地静态资源。
+ *
+ * 房源图片仍然一律由后端返回（`/media/...`），前端不硬编码任何房源图。
  */
-export const AUTH_ART = '/mock-files/assets/modern-living-room-with-stylish-furniture-and.jpg'
+export const AUTH_ART = '/assets/login-hero.jpg'
