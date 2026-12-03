@@ -49,15 +49,28 @@ C:\Users\86177\Desktop\实习实训\frontend-vue\web> npm run dev
 
 ### 2.1 确认后端已经可用
 
-在 `web/` 目录的 cmd 窗口里：
+后端入口（**2026-12-02 已验证可联通**）：
+
+| 地址 | 用途 |
+| --- | --- |
+| `http://101.201.209.214` | 服务根 |
+| `http://101.201.209.214/healthz` | 连通性自检，返回 `{"status":"ok"}` |
+| `http://101.201.209.214/docs` | Swagger 交互式文档（可直接试接口） |
+| `http://101.201.209.214/openapi.json` | 可导入 Postman / Apifox 的权威契约 |
+
+在 `web/` 目录的 cmd 窗口里自检：
 
 ```bat
 C:\Users\86177\Desktop\实习实训\frontend-vue\web> curl.exe -i http://101.201.209.214/healthz
 ```
 
-- `200` + `{"status":"ok",...}` → 后端正常，继续 2.2；
+- `200` + `{"status":"ok"}` → 后端正常，继续 2.2；
 - `ECONNREFUSED` / `fetch failed` → **后端没起**。这不是前端问题，找后端同学确认服务与端口，
-  也可参照 [`docs/backend-gaps.md`](docs/backend-gaps.md) 第 0 节的排查清单（`ss -lntp | grep :80` 等）。
+  也可参照 [`docs/backend-gaps.md`](docs/backend-gaps.md) 第 0 节。
+
+> 实测账号：文档 2.2 的示例 `tenant01 / Passw0rd123` 在服务上是真实可用的（登录返回双令牌）。
+> 接口契约以 `/openapi.json` 为准（当前 40 个 path / 47 个操作），与 04 文档的差异见
+> [`docs/backend-gaps.md`](docs/backend-gaps.md)。
 
 ### 2.2 前端连上去
 

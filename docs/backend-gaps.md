@@ -6,23 +6,35 @@
 >
 > 每一条都写清「后端补什么 → 前端删哪一行」，补齐时不需要重新排查。
 
-## 0. 当前环境事实（2026-12-02 实测）
+## 0. 当前环境事实（2026-12-02 最终实测：**服务已可用**）
 
 | 项 | 结果 |
 | --- | --- |
-| `101.201.209.214:22` | ✅ 可连（主机在线） |
-| `101.201.209.214:80/443` | ❌ `ECONNREFUSED` —— **没有进程监听**，不是鉴权问题 |
-| `8000/8080/5432/6379` 等 | 超时（安全组未放行） |
-| `/healthz` | fetch failed（同上） |
+| `http://101.201.209.214/healthz` | ✅ `200 {"status":"ok"}` |
+| `http://101.201.209.214/docs` | ✅ Swagger 交互式文档 |
+| `http://101.201.209.214/openapi.json` | ✅ 65KB，**40 个 path / 47 个操作**（下文"openapi 确认"均以此为准） |
+| CORS 响应头 | ❌ 无 `Access-Control-Allow-Origin`（G10 成立） |
+| `POST /auth/login`（文档 2.2 示例 `tenant01/Passw0rd123`） | ✅ 200，返回双令牌；`GET /auth/me` → `{id:11, account:"tenant01", nickname:"租客1"}` |
+| 匿名 `GET /listings` | ✅ 200（文档 4.1「匿名可调」成立，游客可浏览） |
 
-**结论**：后端代码已交付，但服务当前未启动。
+> 早期（同日更早）曾出现 `80` 端口 `ECONNREFUSED`，随后后端启动；上面的结论以最终实测为准。
+> 复现方式：`node .probe/login-probe.mjs`、`.probe/verify-contract.mjs`、`.probe/analyze-openapi.mjs`。
 
-补充证据（2026-12-02 复测）：按文档 2.2 的示例 `POST /auth/login`
-（`{"account":"tenant01","password":"Passw0rd123","role":"tenant","remember":false}`）在
-**提升到最高权限（danger-full-access）后仍然是 `ECONNREFUSED`**，而同机 `22` 端口可连。
-因此排除沙箱/令牌/DNS/代理因素，判定为**目标主机 80 端口无监听**（或安全组对该来源 REJECT）。
+### 实测确认的关键行为
 
-启动前无法做真实联调，适配层只能按 schema 与 04 文档编写；等后端可用后按下节清单彻底接入。
+| 断言 | 实测结果 |
+| --- | --- |
+| 设施读取形态 | `facilities: {"bed":["床","衣柜","空调"],"public":["宽带","洗衣机","冰箱"]}` → **中文名**（前端已做 name→code 反查） |
+| 服务费 | `price = {rent:135000, deposit:135000, service_fee:6750}` → 6750 = 135000×5%，**单月、不乘月数** |
+| `merchant.verified` | ✅ **存在**（`{"id":13,"name":"商家1","listing_count":8,"verified":true}`），此前判定缺失是误判 |
+| 详情缺哪些字段 | `payment_method/viewing_method/parking/related/region_code/favorited` 全部 ❌；`cover_w/published_at/orientation_name` 全部 ❌ |
+| `metro` | 只有 `{line, walk_minutes}`，**没有 walk_meters** |
+| `GET /orders` | 支持 `status` 参数（`?status=pending` 生效）；返回只有 `items`/`next_cursor`，**无 counts** |
+| `OrderDetail` | **无 `can_pay`** |
+| `NotificationPage` | 有 `unread_count` ✅ |
+| 收藏 | `POST /favorites/{id}` 204、重复 POST 仍 204（幂等）、`DELETE` 204；`GET /favorites` 无分页参数 |
+| `GET /admin/users` | ❌ 不存在（只有 `/{user_id}/disable|enable`） |
+| `GET /merchant/summary` | ❌ 不存在 |
 
 ## 1. 缺口清单（前端已在 contract.ts 降级）
 
@@ -32,8 +44,8 @@
 | **G2** | 卡片缺 `cover_w/cover_h`、`published_at/published_label`、`orientation_name/decoration_name` | `ListingCard` 只有 id/title/cover/region_name/community/layout/area/floor_desc/rent/tags | 无比例 → `--ar` 退化 4:3；无上架文案 / 朝向装修名 → 卡片对应位置不渲染 | 删 `adaptListingCard` 里对应的 `?? ''` / `undefined` |
 | **G3** | 详情缺 `payment_method` / `viewing_method` / `parking` | `ListingDetail` 无这三项 | 租约四项显示「未填写」（RTM 37 要求） | 删 `adaptListingDetail` 里三个 `?? null` |
 | **G4** | 详情缺 `related`（相关推荐） | 无 | 页面「相关推荐」板块空，或前端自行按区域再拉一次列表 | 删「前端自行拼 related」的分支 |
-| **G5** | `MerchantBrief` 缺 `verified` | 只有 id/name/listing_count | 一律按未认证渲染（不显示「资质已认证」） | 删 `verified: raw.merchant?.verified ?? false` |
-| **G6** | `OrderDetail` 缺 `can_pay` | 只有 can_confirm/can_reject/can_complete/can_cancel | 推断：`status === 'pending' && 无 pay 流水` | 删 `adaptOrderDetail` 里的推断表达式 |
+| **G5** | ~~`MerchantBrief` 缺 `verified`~~ → **不是缺口** | openapi 与实测均确认有 `verified`（`{id,name,listing_count,verified}`） | 前端 `?? false` 只是无害兜底 | 无需改动，可保留兜底 |
+| **G6** | `OrderDetail` 缺 `can_pay` | openapi 确认只有 can_confirm/can_reject/can_complete/can_cancel | 推断：`status === 'pending' && 无 pay 流水`（注意：文档 5.2 说 `can_*` 是唯一依据，但没给 `can_pay`，属**文档缺口**，前端此推断是权宜） | 后端补 `can_pay` 后，`adaptOrderDetail` 会自动优先用它 |
 | **G7** | 通知缺 `created_label` | 只有 `created_at` | 回退显示绝对时间（更真实，可接受） | 页面改用 `created_label` |
 | **G8** | 注册不返回令牌 | `POST /auth/register` → `{id, account, role, nickname}`，无 token | `authApi.register` 注册成功后再调一次 `login` 补令牌 | 删 `register` 里的二次登录分支 |
 | **G9** | ~~房源列表/详情要求鉴权~~ → **不是缺口** | 文档 4.1 / 4.2 明确写「匿名可调」，源码也是匿名可访问 | 游客可正常浏览列表与详情；前端按匿名可用处理 | — |
@@ -105,22 +117,23 @@ bash / WSL 等价单行：`MOCK=0 API_TARGET=http://101.201.209.214 npm run dev 
 
 服务一上线，按顺序做（前面几步不改代码，只验证）：
 
-1. **连通性与契约实测**：`node .probe/login-probe.mjs`
-   → 用文档 2.2 示例登录，打印 TCP、状态码、`X-Trace-Id`、是否真有 CORS 头。
-2. **逐个接口采样**：`node .probe/backend-probe.mjs`
-   → 注册/登录/`meta/filters`/列表/详情/收藏/通知/错误体形态，原始 JSON 落到 `.probe/backend-samples/`。
-3. **回填缺口判定**：拿实测响应逐条改 `docs/backend-gaps.md` 的 G1–G12 ——
-   确认哪些是真缺口、哪些后端其实给了（文档没写），把 confirm 过的降级行从 `contract.ts` 删掉。
-4. **联调走查**：`MOCK=0 API_TARGET=http://101.201.209.214 npm run dev -- --port 5273`
-   按 04 文档第 10.2 节的建议顺序过一遍：登录 → 列表 → 详情 → 收藏 → 下单 → 支付 → 订单流转 → 资质 → 审核。
-5. **mock 对齐文档**（P2，可并行）：把 `web/mock/server.mjs` 的错误码、收藏接口、订单字段、通知字段
-   改成与文档一致，让本地开发与联调同一套契约。
-6. **测试接入**（有两个硬障碍，需要后端配合）：
-   - L1 契约测试：目前依赖 `POST /__mock__/reset` 重置种子、`/__mock__/tick` 推进时间、
-     `/__mock__/listings/bulk` 造样本。真后端**没有这些钩子** →
-     要么后端提供测试环境的种子重置接口，要么 L1 只跑 mock、真后端用第 1–2 步的脚本兜底。
-   - L3 E2E：同样依赖上面三个钩子，且用例会创建订单/资质等**写操作**（污染真库）。
-     建议：E2E 继续只在 mock 上跑；真后端联调走第 4 步的人工/脚本走查。
-7. **CI**：现有 `web-ci.yml` 全部基于 mock，**不要**直接切真后端（会因无测试钩子而红）。
-   若要加"真后端 smoke"，应单独一个 workflow、只跑第 1 步的只读探测，并配 `workflow_dispatch` 手动触发。
+1. ✅ **已完成** 连通性与契约实测：`.probe/login-probe.mjs`（healthz / 登录 / meta / 列表 / me）
+2. ✅ **已完成** 关键假设验证：`.probe/verify-contract.mjs`（匿名列表、设施形态、服务费、订单 status、通知 unread_count、收藏幂等）
+3. ✅ **已完成** 契约对账：`.probe/analyze-openapi.mjs`（以 `/openapi.json` 的 40 path / 47 操作为准）
+   → 结论已回填到第 0、1 节；G5 撤销、G11/G12 确认
+4. ⬜ **待做** 联调走查：`MOCK=0 API_TARGET=http://101.201.209.214 npm run dev -- --port 5273`
+   按 04 文档第 10.2 节的顺序过一遍：登录 → 列表 → 详情 → 收藏 → 下单 → 支付 → 订单流转 → 资质 → 审核
+   （重点看：设施图标是否正确、资质材料图是否不再 401、确认订单金额是否与后端一致）
+5. ⬜ **待做** mock 对齐文档（P2）：错误码、收藏接口、订单字段、通知字段改成与文档一致，
+   让本地 `npm run dev` 与联调走同一套契约
+6. ⬜ **测试接入**（两个硬障碍，需要后端配合）：
+   - L1 契约测试依赖 `POST /__mock__/reset`、`/__mock__/tick`、`/__mock__/listings/bulk` 三个钩子，
+     真后端没有 → 要么后端提供测试种子重置接口，要么 L1 只跑 mock、真后端用第 1–3 步脚本兜底
+   - L3 E2E 同样依赖这些钩子，且会写数据（订单/资质）污染真库 → 建议 E2E 继续只在 mock 上跑
+7. ⬜ **CI**：现有 `web-ci.yml` 全部基于 mock，**不要**直接切真后端；
+   若要真后端 smoke，单独一个 workflow 只跑只读探测，用 `workflow_dispatch` 手动触发。
+
+> 后端可用后的已知待办（前端侧，按优先级）：
+> `mine` 的 status/keyword 改本地过滤 → `walk_meters` 改显示分钟 → `can_pay` 等后端补字段。
+
 
