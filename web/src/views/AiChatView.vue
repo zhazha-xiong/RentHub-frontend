@@ -2,9 +2,10 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
+import { listingApi } from '@/api'
 import { streamChat } from '@/api/sse'
 import { ApiError } from '@/api/http'
-import type { ListingCard } from '@/api/types'
+import type { ListingCard, ListingDetail } from '@/api/types'
 import { useAuthStore } from '@/stores/auth'
 import { useMetaStore } from '@/stores/meta'
 import { money } from '@/utils/format'
@@ -13,6 +14,8 @@ import { renderMarkdown } from '@/utils/markdown'
 interface Bubble {
   role: 'user' | 'assistant'
   text: string
+  /** 用户从房源详情页发起提问时，随首条消息附带发送出去的房源卡片 */
+  sentListing?: ListingDetail
   cards?: ListingCard[]
   options?: { group: string; items: { label: string; value: string }[] }
   conditions?: Record<string, unknown>
@@ -29,6 +32,8 @@ const sending = ref(false)
 const sessionId = ref<number | null>(null)
 const bubbles = ref<Bubble[]>([])
 const listRef = ref<HTMLElement | null>(null)
+const focusListing = ref<ListingDetail | null>(null)
+const hasSentFocusCard = ref(false)
 let activeAbort: AbortController | null = null
 
 const listingId = route.query.listing_id ? Number(route.query.listing_id) : undefined
@@ -65,7 +70,9 @@ async function send(text?: string) {
   }
 
   input.value = ''
-  bubbles.value.push({ role: 'user', text: content })
+  const attachCard = !hasSentFocusCard.value && focusListing.value ? focusListing.value : undefined
+  if (attachCard) hasSentFocusCard.value = true
+  bubbles.value.push({ role: 'user', text: content, sentListing: attachCard })
   bubbles.value.push({ role: 'assistant', text: '', streaming: true })
   /* 必须通过 bubbles.value[idx] 取响应式代理，直接改原始对象不会触发 Vue 逐字重渲染 */
   const reply = bubbles.value[bubbles.value.length - 1]
@@ -161,6 +168,7 @@ onMounted(async () => {
   void meta.ensure()
   if (listingId) {
     bubbles.value.push({ role: 'assistant', text: '我可以基于这套房源帮你比较同区域的租金与相似房源，直接问我就行。' })
+    focusListing.value = await listingApi.detail(listingId).catch(() => null)
   } else {
     bubbles.value.push({
       role: 'assistant',
@@ -199,6 +207,21 @@ onBeforeUnmount(() => {
               <template v-if="b.role === 'user'"><span class="ava-u">{{ auth.initial || '我' }}</span></template>
               <template v-else><span class="ava-a">助</span>找房助手</template>
             </p>
+            <router-link
+              v-if="b.role === 'user' && b.sentListing"
+              class="sent-listing-card"
+              :to="`/listings/${b.sentListing.id}`"
+            >
+              <img :src="b.sentListing.cover || b.sentListing.images?.[0]" :alt="b.sentListing.title" />
+              <div class="sent-listing-body">
+                <div class="sent-listing-tag">已发送房源卡片</div>
+                <p class="sent-listing-title">{{ b.sentListing.title }}</p>
+                <p class="sent-listing-meta">
+                  {{ b.sentListing.region_name }} · {{ b.sentListing.spec.rooms }}室{{ b.sentListing.spec.halls }}厅 · {{ b.sentListing.area }}㎡
+                </p>
+                <p class="sent-listing-price"><b>{{ money(b.sentListing.rent) }}</b> 元/月</p>
+              </div>
+            </router-link>
             <div class="bubble">
               <template v-if="b.role === 'user'">
                 <div class="md-user">{{ b.text }}</div>
@@ -239,6 +262,13 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
+        <div v-if="focusListing && !hasSentFocusCard" class="composer-attachment">
+          <img :src="focusListing.cover || focusListing.images?.[0]" :alt="focusListing.title" />
+          <div class="composer-attachment-info">
+            <span>即将发送房源卡片：<b>{{ focusListing.title }}</b></span>
+            <em>{{ focusListing.region_name }} · {{ money(focusListing.rent) }} 元/月</em>
+          </div>
+        </div>
         <form class="composer" @submit.prevent="send()">
           <textarea
             v-model="input"

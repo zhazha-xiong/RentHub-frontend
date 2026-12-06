@@ -336,3 +336,364 @@
     opacity: 0.35;
   }
 }
+
+/* ==========================================================================
+ * 稳定分列瀑布流（消除 CSS column-count 追加翻页时的跨列重排闪动）与图片淡入
+ * ========================================================================== */
+.masonry.masonry-stable {
+  column-count: unset;
+  column-gap: unset;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+  align-items: start;
+}
+.masonry-col {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+.masonry-col .card,
+.masonry-col .skeleton-card {
+  margin: 0;
+}
+@media (max-width: 980px) {
+  .masonry.masonry-stable {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 640px) {
+  .masonry.masonry-stable {
+    grid-template-columns: 1fr;
+  }
+}
+
+.thumb {
+  overflow: hidden;
+  background: linear-gradient(135deg, #f3f4f6 0%, #eaecf0 100%);
+}
+.thumb img {
+  opacity: 0;
+  transform: scale(1.015);
+  transition: opacity 0.28s ease-out, transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.thumb img.is-ready {
+  opacity: 1;
+  transform: scale(1);
+}
+.card:hover .thumb img.is-ready {
+  transform: scale(1.035);
+}
+
+/* ==========================================================================
+ * 详情页「问问 AI」房源卡片投递动效 & 对话页「已发送房源卡片」气泡视觉
+ * ========================================================================== */
+.askai-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 9px;
+  margin-bottom: 8px;
+  border: 1px solid #d0e4ff;
+  border-radius: 6px;
+  background: linear-gradient(180deg, #f5f9ff 0%, #ffffff 100%);
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease, box-shadow 0.24s ease;
+}
+.askai-card img {
+  width: 48px;
+  height: 36px;
+  border-radius: 4px;
+  object-fit: cover;
+  flex: none;
+}
+.askai-card-meta {
+  min-width: 0;
+  flex: 1;
+}
+.askai-card-t {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.askai-card-s {
+  margin: 2px 0 0;
+  font-size: 11px;
+  color: var(--text-3);
+}
+.askai-card-s b {
+  color: var(--price);
+  font-weight: 600;
+}
+.askai-badge {
+  flex: none;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-size: 11px;
+  font-weight: 500;
+}
+.askai-card.is-flying {
+  transform: translate(18px, -22px) scale(0.92);
+  opacity: 0;
+  box-shadow: 0 12px 28px rgba(22, 119, 255, 0.22);
+}
+@media (min-width: 981px) and (max-height: 840px) {
+  .info.info-sticky .askai-card {
+    padding: 5px 8px;
+    margin-bottom: 6px;
+  }
+}
+
+.sent-listing-card {
+  display: flex;
+  gap: 12px;
+  width: min(360px, 100%);
+  padding: 10px;
+  margin: 0 0 8px;
+  border: 1px solid #b7d7ff;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #f0f7ff 0%, #ffffff 68%);
+  box-shadow: 0 6px 18px rgba(22, 119, 255, 0.08);
+  text-decoration: none;
+  color: inherit;
+  animation: card-send-in 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
+  transition: border-color 0.18s ease, transform 0.18s ease, box-shadow 0.18s ease;
+}
+.sent-listing-card:hover {
+  border-color: var(--primary);
+  transform: translateY(-1px);
+  box-shadow: 0 8px 22px rgba(22, 119, 255, 0.14);
+}
+.sent-listing-card img {
+  width: 92px;
+  height: 70px;
+  border-radius: 6px;
+  object-fit: cover;
+  flex: none;
+}
+.sent-listing-body {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.sent-listing-tag {
+  align-self: flex-start;
+  padding: 1px 7px;
+  margin-bottom: 3px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+.sent-listing-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sent-listing-meta {
+  margin: 2px 0;
+  font-size: 12px;
+  color: var(--text-3);
+}
+.sent-listing-price {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-3);
+}
+.sent-listing-price b {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--price);
+}
+@keyframes card-send-in {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.composer-attachment {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  margin-bottom: 8px;
+  border: 1px dashed #91caff;
+  border-radius: 8px;
+  background: #f7fbff;
+}
+.composer-attachment img {
+  width: 44px;
+  height: 34px;
+  border-radius: 4px;
+  object-fit: cover;
+  flex: none;
+}
+.composer-attachment-info {
+  display: flex;
+  flex-direction: column;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.composer-attachment-info em {
+  font-style: normal;
+  color: var(--text-3);
+  font-size: 11px;
+}
+
+/* ==========================================================================
+ * 表单字段校验提示、分段数字输入与复选框对齐优化
+ * ========================================================================== */
+.field.has-error input,
+.field.has-error select,
+.field.has-error textarea {
+  border-color: var(--danger);
+}
+.field.has-error input:focus,
+.field.has-error select:focus,
+.field.has-error textarea:focus {
+  outline: 2px solid rgba(229, 72, 77, 0.16);
+  border-color: var(--danger);
+}
+.field-error {
+  margin: 5px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--danger);
+}
+
+/* 户型（室/厅/卫）与楼层（所在层/总层）分段数字组合输入 */
+.seg-inputs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.seg-item {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  height: 36px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-ctl);
+  background: #fff;
+  padding: 0 8px 0 10px;
+  transition: border-color 0.15s;
+}
+.seg-item:hover {
+  border-color: var(--primary);
+}
+.seg-item:focus-within {
+  border-color: var(--primary);
+  outline: 2px solid var(--primary-soft);
+}
+.seg-item input[type='number'] {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  padding: 0 4px 0 0;
+  background: transparent;
+  outline: none;
+  font-variant-numeric: tabular-nums;
+}
+.seg-item input[type='number']:hover,
+.seg-item input[type='number']:focus {
+  border-color: transparent;
+  outline: none;
+}
+.seg-unit {
+  flex: none;
+  font-size: 13px;
+  color: var(--text-3);
+  user-select: none;
+}
+.seg-prefix {
+  flex: none;
+  font-size: 13px;
+  color: var(--text-3);
+  margin-right: 4px;
+  user-select: none;
+}
+.seg-sep {
+  flex: none;
+  color: var(--border);
+  font-size: 14px;
+  user-select: none;
+}
+
+/* 修复表单网格与配套行中复选框和中文文本的垂直居中对齐 */
+.field .check,
+.chkrow .check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  line-height: 16px;
+}
+.field.field-check-inline {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+.field.field-check-inline .check {
+  height: 36px;
+  padding: 0 4px;
+  align-self: flex-start;
+}
+
+/* 右侧 AI 辅助抽屉：长文案候选与「选用」按钮不挤压折行 */
+.drawer .peer {
+  align-items: flex-start;
+  gap: 12px;
+}
+.drawer .peer span {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.6;
+}
+.drawer .peer b {
+  flex: none;
+  white-space: nowrap;
+}
+.drawer .peer.copy-item {
+  padding: 10px;
+  margin-top: 8px;
+  border: 1px solid var(--border-2);
+  border-radius: 6px;
+  background: var(--fill);
+  transition: border-color 0.15s, background-color 0.15s;
+}
+.drawer .peer.copy-item:hover {
+  border-color: var(--primary);
+  background: #f5f9ff;
+}
+.drawer .peer.copy-item span {
+  color: var(--text);
+}
+.drawer .peer.copy-item b {
+  color: var(--primary);
+  align-self: center;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: var(--primary-soft);
+  font-size: 12px;
+}

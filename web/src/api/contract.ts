@@ -27,19 +27,91 @@ import type {
  *    旧假后端：details = [{ field, message }]
  *    两种都接受，统一成 Record<string,string>。
  * ========================================================================== */
+const FIELD_LABELS: Record<string, string> = {
+  account: '账号',
+  password: '密码',
+  old_password: '原密码',
+  new_password: '新密码',
+  nickname: '昵称',
+  phone: '手机号',
+  contact_phone: '联系方式',
+  check_in_date: '入住日期',
+  months: '租期',
+  occupant_count: '入住人数',
+  guests: '入住人数',
+  remark: '备注',
+  note: '备注',
+  title: '标题',
+  description: '房源描述',
+  region_code: '区域',
+  community: '小区',
+  address: '详细地址',
+  rooms: '室数',
+  halls: '厅数',
+  baths: '卫数',
+  area: '面积',
+  'draft.area': '面积',
+  floor: '所在楼层',
+  total_floor: '总楼层',
+  rent: '月租',
+  deposit: '押金',
+  available_date: '可入住日期',
+  min_lease_months: '最短租期',
+  images: '房源图片',
+  reason: '原因',
+}
+
+function humanizeFieldReason(field: string, rawReason: string): string {
+  const label = FIELD_LABELS[field] ?? field
+  const cleaned = rawReason.replace(/^Value error,\s*/i, '').trim()
+  if (/greater than or equal to (\d+)/i.test(cleaned)) {
+    const n = RegExp.$1
+    return `${label}不能小于 ${n}`
+  }
+  if (/greater than (\d+)/i.test(cleaned)) {
+    const n = RegExp.$1
+    return `${label}需大于 ${n}`
+  }
+  if (/less than or equal to (\d+)/i.test(cleaned)) {
+    const n = RegExp.$1
+    return `${label}不能大于 ${n}`
+  }
+  if (/at least (\d+) character/i.test(cleaned)) {
+    const n = RegExp.$1
+    return `${label}至少填写 ${n} 个字`
+  }
+  if (/at most (\d+) character/i.test(cleaned)) {
+    const n = RegExp.$1
+    return `${label}最多不超过 ${n} 个字`
+  }
+  if (/field required/i.test(cleaned)) {
+    return `请填写${label}`
+  }
+  if (/valid integer|valid number/i.test(cleaned)) {
+    return `${label}请填写有效数字`
+  }
+  if (/valid date/i.test(cleaned)) {
+    return `请选择有效的${label}`
+  }
+  if (field === 'body' || !label || cleaned.includes(label)) {
+    return cleaned
+  }
+  return `${label}：${cleaned}`
+}
+
 export function fieldErrorsFrom(details: unknown): Record<string, string> {
   const out: Record<string, string> = {}
   if (!details) return out
 
   const fromObj = (o: Record<string, unknown>) => {
     for (const [k, v] of Object.entries(o)) {
-      if (typeof v === 'string') out[k] = v
+      if (typeof v === 'string') out[k] = humanizeFieldReason(k, v)
     }
   }
 
   if (Array.isArray(details)) {
     for (const d of details as { field?: string; message?: string }[]) {
-      if (d?.field) out[d.field] = d.message ?? '校验未通过'
+      if (d?.field) out[d.field] = humanizeFieldReason(d.field, d.message ?? '校验未通过')
     }
     return out
   }
@@ -48,6 +120,14 @@ export function fieldErrorsFrom(details: unknown): Record<string, string> {
     if (obj.fields && typeof obj.fields === 'object') fromObj(obj.fields as Record<string, unknown>)
   }
   return out
+}
+
+export function friendlyErrorMessage(rawMessage: string | undefined, fieldErrors: Record<string, string>): string {
+  const reasons = Object.values(fieldErrors).filter(Boolean)
+  if (reasons.length > 0 && (!rawMessage || rawMessage === '参数校验失败' || rawMessage === '请求参数错误')) {
+    return reasons.slice(0, 2).join('；')
+  }
+  return rawMessage || '请求失败'
 }
 
 /* ==========================================================================
@@ -167,7 +247,7 @@ const ORIENTATION_LABEL: Record<string, string> = {
   east_west: '东西',
 }
 
-const DECORATION_LABEL: Record<string, string> = {
+export const DECORATION_LABEL: Record<string, string> = {
   fine: '精装',
   simple: '简装',
   rough: '毛坯',

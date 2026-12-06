@@ -307,10 +307,13 @@ export const aiApi = {
       items: { id?: number; role: 'user' | 'assistant'; content: string; payload: Record<string, unknown>; created_at: string }[]
       context?: Record<string, unknown>
     }>({ url: `/ai/sessions/${sessionId}/messages`, method: 'GET' }),
-  priceReference: (body: { listing_id?: number; region_code?: string; rooms?: number; area?: number }) =>
+  priceReference: (body: { listing_id?: number; region_code?: string; rooms?: number; area?: number; rent_type?: 'whole' | 'shared' }) =>
     request<PriceResp>({ url: '/ai/price-reference', method: 'POST', data: body }),
-  copy: (body: { listing_id: number; field: 'title' | 'description' }) =>
-    request<{ candidates: { text: string; valid: boolean }[] }>({ url: '/ai/copy', method: 'POST', data: body }),
+  copy: (body: {
+    listing_id?: number
+    draft?: Partial<ListingWriteReq>
+    field: 'title' | 'description'
+  }) => request<{ candidates: { text: string; valid: boolean; violations?: string[] }[] }>({ url: '/ai/copy', method: 'POST', data: body }),
 }
 
 export { upload, objectKeyOf }
