@@ -24,17 +24,37 @@ const ERROR_TEXT: Record<string, string> = {
   AUTH_FORBIDDEN: '无权访问该入口',
 }
 
+const isMockMode = typeof window !== 'undefined' && window.__RENTHUB_MOCK__ === true
+
+const DEMO_ACCOUNTS: Record<Role, { account: string; password: string }> = isMockMode
+  ? {
+      tenant: { account: 'xiaofs', password: 'renthub123' },
+      merchant: { account: 'xingchen', password: 'renthub123' },
+      admin: { account: 'guanli', password: 'renthub123' },
+    }
+  : {
+      tenant: { account: 'tenant01', password: 'Passw0rd123' },
+      merchant: { account: 'merchant01', password: 'Passw0rd123' },
+      admin: { account: 'admin01', password: 'Passw0rd123' },
+    }
+
 const ROLE_TABS: { key: Role; tab: string; account: string }[] = [
-  { key: 'tenant', tab: '租客', account: 'xiaofs' },
-  { key: 'merchant', tab: '商家', account: 'xingchen' },
-  { key: 'admin', tab: '管理员', account: 'guanli' },
+  { key: 'tenant', tab: '租客', account: DEMO_ACCOUNTS.tenant.account },
+  { key: 'merchant', tab: '商家', account: DEMO_ACCOUNTS.merchant.account },
+  { key: 'admin', tab: '管理员', account: DEMO_ACCOUNTS.admin.account },
 ]
 
-function fillDemo(role: Role) {
-  const hit = ROLE_TABS.find((r) => r.key === role)
+function selectRole(role: Role) {
   form.role = role
-  form.account = hit?.account ?? ''
-  form.password = 'renthub123'
+  errorText.value = ''
+}
+
+function fillDemo(role: Role) {
+  const demo = DEMO_ACCOUNTS[role]
+  form.role = role
+  form.account = demo.account
+  form.password = demo.password
+  errorText.value = ''
 }
 
 async function submit() {
@@ -85,7 +105,7 @@ onMounted(() => {
             role="tab"
             :class="{ on: form.role === r.key }"
             :aria-selected="form.role === r.key"
-            @click="fillDemo(r.key)"
+            @click="selectRole(r.key)"
           >
             {{ r.tab }}
           </button>
@@ -111,9 +131,9 @@ onMounted(() => {
 
         <p class="auth-alt">还没有账号？<router-link to="/register">立即注册</router-link></p>
         <p class="demo-states">
-          演示账号：<a href="#" @click.prevent="fillDemo('tenant')">租客 xiaofs</a><span>·</span>
-          <a href="#" @click.prevent="fillDemo('merchant')">商家 xingchen</a><span>·</span>
-          <a href="#" @click.prevent="fillDemo('admin')">管理员 guanli</a>
+          演示账号：<a href="#" @click.prevent="fillDemo('tenant')">租客 {{ DEMO_ACCOUNTS.tenant.account }}</a><span>·</span>
+          <a href="#" @click.prevent="fillDemo('merchant')">商家 {{ DEMO_ACCOUNTS.merchant.account }}</a><span>·</span>
+          <a href="#" @click.prevent="fillDemo('admin')">管理员 {{ DEMO_ACCOUNTS.admin.account }}</a>
         </p>
       </div>
       <p class="auth-foot">栖居 RentHub · 软件工程综合实训 · 全部数据为教学演示</p>

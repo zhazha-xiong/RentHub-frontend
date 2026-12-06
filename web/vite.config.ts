@@ -60,6 +60,15 @@ function mockBackend() {
   }
   return {
     name: 'renthub-mock-backend',
+    transformIndexHtml() {
+      return [
+        {
+          tag: 'script',
+          children: `window.__RENTHUB_MOCK__ = ${JSON.stringify(ENABLE_MOCK)};`,
+          injectTo: 'head-prepend' as const,
+        },
+      ]
+    },
     async configureServer() {
       if (!ENABLE_MOCK) {
         console.log(`[mock] 已关闭（MOCK=0），/api 代理到 ${API_TARGET}`)
