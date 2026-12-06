@@ -762,6 +762,8 @@ function shuffle(list) {
   return arr
 }
 
+api['GET /api/v1/listings/mine'] = async (ctx) => merchantListingsHandler(ctx)
+
 api['GET /api/v1/listings/:id'] = async ({ params, req }) => {
   const l = listingById(params.id)
   if (!l) fail(404, CODES.NOT_FOUND, '房源不存在或已删除')
@@ -1469,7 +1471,7 @@ api['POST /api/v1/admin/users/:id/enable'] = async ({ req, params }) => {
 /* ---------- 商家侧汇总（供前端顶栏） ---------- */
 // 文档 5.2 只给了公开的 /listings 与写接口，商家查看自己的全部房源没有对应接口，
 // 这里按常见做法补充（README 已标注为契约补充，真后端需对齐）
-api['GET /api/v1/merchant/listings'] = async ({ req, q }) => {
+const merchantListingsHandler = async ({ req, q }) => {
   const u = currentUser(req, { role: 'merchant' })
   const status = q.get('status')
   const keyword = (q.get('keyword') || '').trim().toLowerCase()
@@ -1496,6 +1498,8 @@ api['GET /api/v1/merchant/listings'] = async ({ req, q }) => {
     },
   }
 }
+
+api['GET /api/v1/merchant/listings'] = merchantListingsHandler
 
 api['GET /api/v1/merchant/summary'] = async ({ req }) => {
   const u = currentUser(req, { role: 'merchant' })
