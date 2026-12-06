@@ -108,8 +108,19 @@ const routes: RouteRecordRaw[] = [
 export const router = createRouter({
   history: createWebHistory('/'),
   routes,
-  scrollBehavior(_to, _from, saved) {
-    return saved ?? { top: 0 }
+  scrollBehavior(to, _from, saved) {
+    if (saved) {
+      return new Promise((resolve) => {
+        requestAnimationFrame(() => {
+          resolve({ ...saved, behavior: 'instant' })
+        })
+      })
+    }
+    if (to.name === 'home') {
+      /* 若通过面包屑/按钮点回首页且有已记忆位置，交给 HomeView onActivated 自行恢复 */
+      return false
+    }
+    return { top: 0, behavior: 'instant' }
   },
 })
 

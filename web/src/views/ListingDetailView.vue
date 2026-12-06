@@ -31,6 +31,7 @@ const index = ref(0)
 const lightbox = ref(false)
 const favorited = ref(false)
 const question = ref('')
+const sendingCard = ref(false)
 
 const images = computed(() => detail.value?.images ?? [])
 const currentImage = computed(() => images.value[index.value] ?? '')
@@ -91,11 +92,19 @@ async function toggleFavorite() {
 }
 
 function ask(text?: string) {
-  void router.push({ path: '/ai', query: { listing_id: String(route.params.id), q: text ?? '' } })
+  if (sendingCard.value) return
+  sendingCard.value = true
+  const qText = text?.trim() ?? ''
+  setTimeout(() => {
+    void router.push({
+      path: '/ai',
+      query: { listing_id: String(route.params.id), ...(qText ? { q: qText } : {}) },
+    })
+  }, 240)
 }
 
 function askFromInput() {
-  ask(question.value.trim() || undefined)
+  ask(question.value.trim() || '帮我全面分析这套房源的优缺点和性价比')
 }
 
 onMounted(load)
@@ -256,14 +265,24 @@ onMounted(load)
 
         <div class="askai">
           <div class="ah"><span class="dot-ai" aria-hidden="true"></span><b>问问 AI</b></div>
+          <div class="askai-card" :class="{ 'is-flying': sendingCard }">
+            <img :src="detail.cover || currentImage" :alt="detail.title" />
+            <div class="askai-card-meta">
+              <p class="askai-card-t">{{ detail.title }}</p>
+              <p class="askai-card-s">
+                {{ detail.region_name }} · {{ detail.area }}㎡ · <b>{{ money(detail.rent) }}</b> 元/月
+              </p>
+            </div>
+            <span class="askai-badge">{{ sendingCard ? '发送中…' : '将随问题发送' }}</span>
+          </div>
           <p class="q1">「这套采光和通勤怎么样？」</p>
           <div class="qh">
-            <button type="button" @click="ask('离地铁多远')">离地铁多远</button>
-            <button type="button" @click="ask('和附近同价位比')">和附近同价位比</button>
+            <button type="button" :disabled="sendingCard" @click="ask('离地铁多远')">离地铁多远</button>
+            <button type="button" :disabled="sendingCard" @click="ask('和附近同价位比')">和附近同价位比</button>
           </div>
           <form class="qform" @submit.prevent="askFromInput">
             <input v-model="question" type="text" placeholder="就这套继续问" aria-label="就这套继续问" />
-            <button class="btn sm" type="submit">发送</button>
+            <button class="btn sm" type="submit" :disabled="sendingCard">{{ sendingCard ? '发送中' : '发送' }}</button>
           </form>
         </div>
       </aside>

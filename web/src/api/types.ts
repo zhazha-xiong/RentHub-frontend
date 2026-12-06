@@ -302,10 +302,13 @@ export type ChatEvent =
   | { event: 'error'; data: { code: string; message: string } }
 
 export interface PriceResp {
-  /** 样本不足时后端返回 null（不给假区间），前端需据此展示「暂无参考价」 */
+  /** 样本不足时后端返回 null 或 median=0（不给假区间），前端需据此展示「暂无参考价」 */
   range: { min: number; max: number; median: number; p25?: number; p75?: number } | null
   sample_count: number
+  /** 放宽后的实际统计样本数（若后端提供） */
+  effective_count?: number
   relaxed: boolean
+  relaxed_on?: string[]
   /** 实际采用的口径：region+rooms+area / region+rooms / region / city */
   scope?: string
   scope_label?: string

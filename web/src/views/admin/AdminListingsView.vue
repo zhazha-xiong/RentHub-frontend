@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { message } from 'ant-design-vue'
 import { adminApi } from '@/api'
+import { useMetaStore } from '@/stores/meta'
 import { LISTING_STATUS, money, LISTING_TAG as STATUS_TAG } from '@/utils/format'
 
 /**
@@ -11,11 +12,21 @@ import { LISTING_STATUS, money, LISTING_TAG as STATUS_TAG } from '@/utils/format
 type Row = {
   id: number
   title: string
+  merchant_id?: number
   merchant_name: string
+  region_code?: string
   region_name: string
   rent: number
   status: string
   published_at: string | null
+}
+
+const meta = useMetaStore()
+
+function regionLabel(row: Row): string {
+  if (row.region_name) return row.region_name
+  if (!row.region_code) return '—'
+  return meta.filters?.regions.find((r) => r.code === row.region_code)?.name ?? row.region_code
 }
 
 
@@ -72,7 +83,10 @@ async function submitOffline() {
   }
 }
 
-onMounted(load)
+onMounted(async () => {
+  await meta.ensure()
+  await load()
+})
 </script>
 
 <template>
@@ -114,8 +128,8 @@ onMounted(load)
       <tbody>
         <tr v-for="row in rows" :key="row.id">
           <td><p>{{ row.title }}</p><p class="m">#{{ row.id }}</p></td>
-          <td>{{ row.merchant_name }}</td>
-          <td>{{ row.region_name }}</td>
+          <td>{{ row.merchant_name || '—' }}</td>
+          <td>{{ regionLabel(row) }}</td>
           <td class="num">{{ money(row.rent) }} 元/月</td>
           <td><span :class="STATUS_TAG[row.status] ?? 'tag'">{{ LISTING_STATUS[row.status]?.text ?? row.status }}</span></td>
           <td>

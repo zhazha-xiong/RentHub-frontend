@@ -12,7 +12,7 @@
 import axios, { AxiosError, type AxiosInstance, type InternalAxiosRequestConfig } from 'axios'
 import type { ApiErrorBody, LoginResp, UploadResp } from './types'
 import { clearTokens, getAccessToken, getRefreshToken, notifyUnauthorized, setTokens } from './token'
-import { fieldErrorsFrom } from './contract'
+import { fieldErrorsFrom, friendlyErrorMessage } from './contract'
 
 export const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? '/api/v1'
 
@@ -24,14 +24,15 @@ export class ApiError extends Error {
   fieldErrors: Record<string, string>
 
   constructor(message: string, opts: { code?: string; status?: number; details?: unknown; traceId?: string } = {}) {
-    super(message)
+    const fieldErrors = fieldErrorsFrom(opts.details ?? null)
+    super(friendlyErrorMessage(message, fieldErrors))
     this.name = 'ApiError'
     this.code = opts.code ?? 'UNKNOWN'
     this.status = opts.status ?? 0
     this.details = opts.details ?? null
     this.traceId = opts.traceId ?? ''
     /* 文档形态 details.fields{} 与旧形态 [{field,message}] 都支持（见 contract.fieldErrorsFrom） */
-    this.fieldErrors = fieldErrorsFrom(this.details)
+    this.fieldErrors = fieldErrors
   }
 }
 

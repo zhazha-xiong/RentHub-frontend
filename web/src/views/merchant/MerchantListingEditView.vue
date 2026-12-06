@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
-import { aiApi, listingApi, upload } from '@/api'
+import { aiApi, listingApi, objectKeyOf, upload } from '@/api'
+import { DECORATION_LABEL } from '@/api/contract'
 import { useMetaStore } from '@/stores/meta'
 import type { ListingWriteReq, PriceResp } from '@/api/types'
 import { money, tomorrow } from '@/utils/format'
@@ -26,7 +27,8 @@ const loading = ref(false)
 const saving = ref(false)
 const publishing = ref(false)
 const uploading = ref(false)
-const images = ref<string[]>([])
+const generatingCopy = ref(false)
+const images = ref<{ key: string; url: string }[]>([])
 const copyCandidates = ref<{ text: string; valid: boolean }[]>([])
 const price = ref<PriceResp | null>(null)
 const fileInput = ref<HTMLInputElement | null>(null)
@@ -34,7 +36,7 @@ const fileInput = ref<HTMLInputElement | null>(null)
 const form = reactive<ListingWriteReq>({
   title: '',
   description: '',
-  region_code: 'shahekou',
+  region_code: '210204',
   community: '',
   address: '',
   metro_line: undefined,
@@ -68,24 +70,47 @@ const houseTypeOptions = computed(() => meta.filters?.house_types ?? [])
 const bedOptions = computed(() => meta.filters?.facilities.bed ?? [])
 const publicOptions = computed(() => meta.filters?.facilities.public ?? [])
 
-/* ---- v2 里「室 / 厅 / 卫」「楼层 / 总层」都是一个输入框，这里做双向解析 ---- */
-const layoutText = computed({
-  get: () => `${form.rooms} / ${form.halls ?? 0} / ${form.baths ?? 0}`,
-  set: (v: string) => {
-    const [r, h, b] = v.split('/').map((s) => Number(s.trim()))
-    if (!Number.isNaN(r) && r > 0) form.rooms = Math.min(9, r)
-    if (!Number.isNaN(h) && h >= 0) form.halls = Math.min(5, h)
-    if (!Number.isNaN(b) && b >= 0) form.baths = Math.min(5, b)
-  },
+function clampInt(val: unknown, min: number, max: number, fallback: number): number {
+  const n = Math.round(Number(val))
+  if (Number.isNaN(n)) return fallback
+  return Math.min(max, Math.max(min, n))
+}
+
+function normalizeLayout() {
+  form.rooms = clampInt(form.rooms, 1, 20, 1)
+  form.halls = clampInt(form.halls ?? 0, 0, 10, 0)
+  form.baths = clampInt(form.baths ?? 0, 0, 10, 0)
+}
+
+function normalizeFloors() {
+  if (form.floor !== undefined && form.floor !== null && String(form.floor) !== '') {
+    form.floor = clampInt(form.floor, -10, 200, 1)
+  } else {
+    form.floor = undefined
+  }
+  if (form.total_floor !== undefined && form.total_floor !== null && String(form.total_floor) !== '') {
+    form.total_floor = clampInt(form.total_floor, 1, 200, 1)
+  } else {
+    form.total_floor = undefined
+  }
+  if (form.floor !== undefined && form.total_floor !== undefined && form.floor > form.total_floor) {
+    form.total_floor = Math.max(1, form.floor)
+  }
+}
+
+const priceScopeLabel = computed(() => {
+  const p = price.value
+  if (!p) return '同区域'
+  if (p.scope_label) return p.scope_label
+  if (!p.relaxed) return '同区域同户型'
+  if (p.relaxed_on?.includes('rooms')) return '同区域全户型'
+  if (p.relaxed_on?.includes('area_bucket')) return '同区域同室数'
+  return '同区域放宽口径'
 })
 
-const floorText = computed({
-  get: () => `${form.floor ?? ''} / ${form.total_floor ?? ''}`,
-  set: (v: string) => {
-    const [f, t] = v.split('/').map((s) => Number(s.trim()))
-    if (!Number.isNaN(f)) form.floor = f
-    if (!Number.isNaN(t) && t > 0) form.total_floor = t
-  },
+const hasPriceRange = computed(() => {
+  const r = price.value?.range
+  return Boolean(price.value && !price.value.insufficient && r && r.median > 0)
 })
 
 const rentYuan = computed({
@@ -163,7 +188,7 @@ async function load() {
       viewing_method: d.viewing_method ?? '随时看房',
       parking: d.parking ?? '',
     })
-    images.value = d.images.map((url) => url.replace('/mock-files/', ''))
+    images.value = d.images.map((url) => ({ key: objectKeyOf(url), url }))
     price.value = await aiApi.priceReference({ listing_id: d.id }).catch(() => null)
   } catch (err) {
     message.error((err as Error).message)
@@ -179,7 +204,7 @@ async function pick(e: Event) {
   uploading.value = true
   try {
     const res = await upload(file, 'listing_image')
-    images.value.push(res.object_key)
+    images.value.push({ key: res.object_key, url: res.url || `/media/${res.object_key}` })
     message.success(`已上传 ${res.file_name ?? '图片'}`)
   } catch (err) {
     message.error((err as Error).message)
@@ -190,8 +215,29 @@ async function pick(e: Event) {
 }
 
 function payload(): ListingWriteReq {
-  return { ...form, images: images.value }
+  normalizeLayout()
+  normalizeFloors()
+  return { ...form, images: images.value.map((i) => i.key) }
 }
+
+let priceTimer: ReturnType<typeof setTimeout> | null = null
+function refreshPriceByDraft() {
+  if (!form.region_code || !form.rooms || !form.area || form.area <= 0) return
+  if (priceTimer) clearTimeout(priceTimer)
+  priceTimer = setTimeout(async () => {
+    const res = await aiApi
+      .priceReference({
+        region_code: form.region_code,
+        rooms: form.rooms,
+        area: form.area,
+        rent_type: form.rent_type,
+      })
+      .catch(() => null)
+    if (res) price.value = res
+  }, 350)
+}
+
+watch(() => [form.region_code, form.rooms, form.area, form.rent_type], refreshPriceByDraft)
 
 /** 保存（新建后停在编辑页，默认下架） */
 async function save() {
@@ -209,6 +255,7 @@ async function save() {
       const res = await listingApi.create(payload())
       message.success('已创建（默认下架，可点「保存并上架」）')
       await router.replace(`/merchant/listings/${res.id}/edit`)
+      price.value = await aiApi.priceReference({ listing_id: res.id }).catch(() => null)
     }
   } catch (err) {
     message.error((err as Error).message)
@@ -234,6 +281,7 @@ async function saveAndPublish() {
       await router.replace(`/merchant/listings/${res.id}/edit`)
     }
     await listingApi.setStatus(listingId, 'online')
+    price.value = await aiApi.priceReference({ listing_id: listingId }).catch(() => null)
     message.success('已保存并上架')
   } catch (err) {
     message.error((err as Error).message)
@@ -243,15 +291,22 @@ async function saveAndPublish() {
 }
 
 async function genCopy(field: 'title' | 'description') {
-  if (!id.value) {
-    message.info('先保存房源，再让 AI 生成文案')
+  if (!form.area || form.area <= 0) {
+    message.warning('请先填写房源面积，再生成 AI 文案')
     return
   }
+  generatingCopy.value = true
   try {
-    const res = await aiApi.copy({ listing_id: id.value, field })
+    const res = await aiApi.copy({
+      draft: payload(),
+      listing_id: id.value ?? undefined,
+      field,
+    })
     copyCandidates.value = res.candidates
   } catch (err) {
     message.error((err as Error).message)
+  } finally {
+    generatingCopy.value = false
   }
 }
 
@@ -262,7 +317,13 @@ function useCandidate(text: string) {
 
 onMounted(async () => {
   await meta.ensure()
+  if (!isEdit.value && regionOptions.value.length && !regionOptions.value.some((r) => r.code === form.region_code)) {
+    form.region_code = regionOptions.value[0].code
+  }
   await load()
+  if (!isEdit.value) {
+    refreshPriceByDraft()
+  }
 })
 </script>
 
@@ -352,8 +413,21 @@ onMounted(async () => {
           <h2>户型与配套</h2>
           <div class="grid2">
             <div class="field">
-              <label for="room">室 / 厅 / 卫</label>
-              <input id="room" v-model="layoutText" type="text" placeholder="2 / 1 / 1" />
+              <label for="room-r">户型（室 / 厅 / 卫）</label>
+              <div class="seg-inputs">
+                <label class="seg-item">
+                  <input id="room-r" v-model.number="form.rooms" type="number" min="1" max="20" @blur="normalizeLayout" />
+                  <span class="seg-unit">室</span>
+                </label>
+                <label class="seg-item">
+                  <input v-model.number="form.halls" type="number" min="0" max="10" @blur="normalizeLayout" />
+                  <span class="seg-unit">厅</span>
+                </label>
+                <label class="seg-item">
+                  <input v-model.number="form.baths" type="number" min="0" max="10" @blur="normalizeLayout" />
+                  <span class="seg-unit">卫</span>
+                </label>
+              </div>
             </div>
             <div class="field">
               <label for="area">面积</label>
@@ -363,8 +437,20 @@ onMounted(async () => {
               </div>
             </div>
             <div class="field">
-              <label for="floor">楼层 / 总层</label>
-              <input id="floor" v-model="floorText" type="text" placeholder="14 / 26" />
+              <label for="floor-cur">楼层（所在层 / 总楼层）</label>
+              <div class="seg-inputs">
+                <label class="seg-item">
+                  <span class="seg-prefix">第</span>
+                  <input id="floor-cur" v-model.number="form.floor" type="number" min="-10" max="200" placeholder="8" @blur="normalizeFloors" />
+                  <span class="seg-unit">层</span>
+                </label>
+                <span class="seg-sep">/</span>
+                <label class="seg-item">
+                  <span class="seg-prefix">共</span>
+                  <input v-model.number="form.total_floor" type="number" min="1" max="200" placeholder="24" @blur="normalizeFloors" />
+                  <span class="seg-unit">层</span>
+                </label>
+              </div>
             </div>
             <div class="field">
               <label for="ori">朝向</label>
@@ -378,9 +464,8 @@ onMounted(async () => {
                 <option v-for="d in decorationOptions" :key="d.code" :value="d.code">{{ d.name }}</option>
               </select>
             </div>
-            <div class="field">
-              <label>&nbsp;</label>
-              <label class="check"><input v-model="form.has_elevator" type="checkbox" /> 有电梯</label>
+            <div class="field field-check-inline">
+              <label class="check"><input v-model="form.has_elevator" type="checkbox" /> <span>有电梯</span></label>
             </div>
           </div>
 
@@ -461,9 +546,9 @@ onMounted(async () => {
             已上传 {{ images.length }} 张 · 首图为封面 · 单张不超过 5MB
           </p>
           <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px">
-            <div v-for="(key, i) in images" :key="key" style="position: relative">
+            <div v-for="(img, i) in images" :key="img.key" style="position: relative">
               <img
-                :src="`/mock-files/${key}`"
+                :src="img.url"
                 alt=""
                 style="width: 100%; aspect-ratio: 4/3; object-fit: cover; border-radius: var(--r-ctl); border: 1px solid var(--border-2)"
               />
@@ -488,20 +573,21 @@ onMounted(async () => {
       </div>
 
       <aside class="drawer">
-        <div class="dh"><b>AI 辅助</b><span class="close">收起</span></div>
+        <div class="dh"><b>AI 辅助</b></div>
         <div class="dbody">
-          <template v-if="price && !price.insufficient && price.range">
+          <template v-if="hasPriceRange && price && price.range">
             <p style="margin: 0; font-size: 12px; color: var(--text-3)">
-              参考价 · {{ price.scope_label ?? '同区域' }} · 样本 {{ price.sample_count }} 套
+              参考价 · {{ priceScopeLabel }} · 样本 {{ price.effective_count ?? price.sample_count }} 套
             </p>
             <p class="range-big">{{ money(price.range.p25 ?? price.range.min) }} – {{ money(price.range.p75 ?? price.range.max) }} 元</p>
             <p class="range-note">
               中位数 {{ money(price.range.median) }} 元 ·
               你的定价 {{ money(form.rent) }} 元
             </p>
-            <div style="margin-top: 14px">
+            <div v-if="price.peers.length" style="margin-top: 14px">
               <div v-for="p in price.peers.slice(0, 3)" :key="p.title" class="peer">
-                <span>{{ p.title }} · {{ p.area }}㎡ · {{ p.decoration }}</span><b>{{ money(p.rent) }}</b>
+                <span>{{ p.title }} · {{ p.area }}㎡ · {{ DECORATION_LABEL[p.decoration] ?? p.decoration }}</span>
+                <b>{{ money(p.rent) }} 元</b>
               </div>
             </div>
             <p class="why">{{ price.note }}</p>
@@ -512,19 +598,25 @@ onMounted(async () => {
           </template>
           <template v-else>
             <p class="why" style="border: 0; padding-top: 0; margin-top: 0">
-              {{ price?.note ?? '保存房源后，这里会显示同区域同户型的参考价与对比样本。' }}
+              {{ price?.note ?? '填写区域、户型与面积后，这里会自动展示同区域参考价与对比样本。' }}
             </p>
           </template>
 
           <hr style="border: 0; border-top: 1px solid var(--border-2); margin: 16px 0" />
           <p style="margin: 0 0 8px; font-size: 12px; color: var(--text-3)">文案候选</p>
-          <button class="btn ghost sm" type="button" :disabled="!isEdit" @click="genCopy('description')">
-            生成描述候选
+          <button class="btn ghost sm" type="button" :disabled="generatingCopy" @click="genCopy('description')">
+            {{ generatingCopy ? 'AI 生成中…' : '生成描述候选' }}
           </button>
-          <div v-for="c in copyCandidates" :key="c.text" class="peer" style="cursor: pointer" @click="useCandidate(c.text)">
+          <div
+            v-for="c in copyCandidates"
+            :key="c.text"
+            class="peer copy-item"
+            style="cursor: pointer"
+            @click="useCandidate(c.text)"
+          >
             <span>{{ c.text }}</span><b>选用</b>
           </div>
-          <p class="why">候选文案只引用已填字段；未填写的「学区」「宠物」不会被写入。</p>
+          <p class="why">候选文案实时基于当前表单已填字段生成；未填写的「学区」「宠物」等事实不会被写入。</p>
         </div>
       </aside>
     </div>

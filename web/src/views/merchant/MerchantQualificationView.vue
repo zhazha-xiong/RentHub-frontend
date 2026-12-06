@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { message } from 'ant-design-vue'
-import { merchantApi, upload } from '@/api'
+import { merchantApi, objectKeyOf, upload } from '@/api'
 import { useAuthStore } from '@/stores/auth'
 import { QUALIFICATION_STATUS, dateOnly, QUALIFICATION_TAG as STATUS_TAG } from '@/utils/format'
 import AuthedImage from '@/components/AuthedImage.vue'
@@ -14,7 +14,7 @@ const auth = useAuthStore()
 
 const status = ref('not_submitted')
 const legalName = ref('')
-const files = ref<string[]>([])
+const files = ref<{ key: string; url: string; file_name?: string }[]>([])
 const existing = ref<{ url: string; file_name?: string }[]>([])
 const rejectReason = ref<string | null>(null)
 const submittedAt = ref<string | null>(null)
@@ -59,7 +59,11 @@ async function pick(e: Event) {
   uploading.value = true
   try {
     const res = await upload(file, 'qualification')
-    files.value.push(res.object_key)
+    files.value.push({
+      key: res.object_key,
+      url: res.url || `/api/v1/files/${res.object_key}`,
+      file_name: res.file_name,
+    })
     message.success(`已上传 ${res.file_name ?? '材料'}`)
   } catch (err) {
     message.error((err as Error).message)
@@ -82,7 +86,7 @@ async function submit() {
   try {
     await merchantApi.saveQualification({
       legal_name: legalName.value.trim(),
-      files: files.value.length ? files.value : existing.value.map((f) => f.url.replace('/mock-files/', '')),
+      files: files.value.length ? files.value.map((f) => f.key) : existing.value.map((f) => objectKeyOf(f.url)),
     })
     message.success('资质已提交，等待审核')
     files.value = []
@@ -134,8 +138,8 @@ onMounted(load)
               <AuthedImage :src="f.url" :alt="f.file_name ?? '资质材料'" style="width: 100%; aspect-ratio: 4/3; object-fit: cover; border: 1px solid var(--border-2); border-radius: var(--r-ctl)" />
               <p class="hint" style="margin-top: 4px">{{ f.file_name ?? '材料' }}</p>
             </div>
-            <div v-for="(key, i) in files" :key="key">
-              <AuthedImage :src="`/mock-files/${key}`" alt="待提交材料" style="width: 100%; aspect-ratio: 4/3; object-fit: cover; border: 1px solid var(--border-2); border-radius: var(--r-ctl)" />
+            <div v-for="(f, i) in files" :key="f.key">
+              <AuthedImage :src="f.url" :alt="f.file_name ?? '待提交材料'" style="width: 100%; aspect-ratio: 4/3; object-fit: cover; border: 1px solid var(--border-2); border-radius: var(--r-ctl)" />
               <button class="btn ghost sm" type="button" style="width: 100%; margin-top: 4px" @click="files.splice(i, 1)">移除</button>
             </div>
             <div

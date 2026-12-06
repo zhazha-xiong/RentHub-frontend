@@ -19,6 +19,20 @@ const sorted = computed(() =>
   sort.value === 'price_asc' ? [...items.value].sort((a, b) => a.rent - b.rent || a.id - b.id) : items.value,
 )
 
+const colCount = computed(() => {
+  if (typeof window === 'undefined') return 3
+  return window.innerWidth <= 640 ? 1 : window.innerWidth <= 980 ? 2 : 3
+})
+
+const favColumns = computed<ListingCard[][]>(() => {
+  const n = colCount.value
+  const cols: ListingCard[][] = Array.from({ length: n }, () => [])
+  sorted.value.forEach((item, idx) => {
+    cols[idx % n].push(item)
+  })
+  return cols
+})
+
 async function load(next?: string) {
   loading.value = true
   try {
@@ -63,14 +77,16 @@ onMounted(() => void load())
 
     <p v-if="loading && !items.length" class="loading-hint">正在加载…</p>
 
-    <section v-else-if="sorted.length" class="masonry" aria-label="收藏的房源">
-      <ListingCardView
-        v-for="item in sorted"
-        :key="item.id"
-        :listing="item"
-        :favorited="true"
-        @toggle-favorite="unfavorite"
-      />
+    <section v-else-if="sorted.length" class="masonry masonry-stable" aria-label="收藏的房源">
+      <div v-for="(col, colIdx) in favColumns" :key="colIdx" class="masonry-col">
+        <ListingCardView
+          v-for="item in col"
+          :key="item.id"
+          :listing="item"
+          :favorited="true"
+          @toggle-favorite="unfavorite"
+        />
+      </div>
     </section>
 
     <p v-else class="empty">

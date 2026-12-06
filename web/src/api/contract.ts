@@ -27,19 +27,91 @@ import type {
  *    旧假后端：details = [{ field, message }]
  *    两种都接受，统一成 Record<string,string>。
  * ========================================================================== */
+const FIELD_LABELS: Record<string, string> = {
+  account: '账号',
+  password: '密码',
+  old_password: '原密码',
+  new_password: '新密码',
+  nickname: '昵称',
+  phone: '手机号',
+  contact_phone: '联系方式',
+  check_in_date: '入住日期',
+  months: '租期',
+  occupant_count: '入住人数',
+  guests: '入住人数',
+  remark: '备注',
+  note: '备注',
+  title: '标题',
+  description: '房源描述',
+  region_code: '区域',
+  community: '小区',
+  address: '详细地址',
+  rooms: '室数',
+  halls: '厅数',
+  baths: '卫数',
+  area: '面积',
+  'draft.area': '面积',
+  floor: '所在楼层',
+  total_floor: '总楼层',
+  rent: '月租',
+  deposit: '押金',
+  available_date: '可入住日期',
+  min_lease_months: '最短租期',
+  images: '房源图片',
+  reason: '原因',
+}
+
+function humanizeFieldReason(field: string, rawReason: string): string {
+  const label = FIELD_LABELS[field] ?? field
+  const cleaned = rawReason.replace(/^Value error,\s*/i, '').trim()
+  if (/greater than or equal to (\d+)/i.test(cleaned)) {
+    const n = RegExp.$1
+    return `${label}不能小于 ${n}`
+  }
+  if (/greater than (\d+)/i.test(cleaned)) {
+    const n = RegExp.$1
+    return `${label}需大于 ${n}`
+  }
+  if (/less than or equal to (\d+)/i.test(cleaned)) {
+    const n = RegExp.$1
+    return `${label}不能大于 ${n}`
+  }
+  if (/at least (\d+) character/i.test(cleaned)) {
+    const n = RegExp.$1
+    return `${label}至少填写 ${n} 个字`
+  }
+  if (/at most (\d+) character/i.test(cleaned)) {
+    const n = RegExp.$1
+    return `${label}最多不超过 ${n} 个字`
+  }
+  if (/field required/i.test(cleaned)) {
+    return `请填写${label}`
+  }
+  if (/valid integer|valid number/i.test(cleaned)) {
+    return `${label}请填写有效数字`
+  }
+  if (/valid date/i.test(cleaned)) {
+    return `请选择有效的${label}`
+  }
+  if (field === 'body' || !label || cleaned.includes(label)) {
+    return cleaned
+  }
+  return `${label}：${cleaned}`
+}
+
 export function fieldErrorsFrom(details: unknown): Record<string, string> {
   const out: Record<string, string> = {}
   if (!details) return out
 
   const fromObj = (o: Record<string, unknown>) => {
     for (const [k, v] of Object.entries(o)) {
-      if (typeof v === 'string') out[k] = v
+      if (typeof v === 'string') out[k] = humanizeFieldReason(k, v)
     }
   }
 
   if (Array.isArray(details)) {
     for (const d of details as { field?: string; message?: string }[]) {
-      if (d?.field) out[d.field] = d.message ?? '校验未通过'
+      if (d?.field) out[d.field] = humanizeFieldReason(d.field, d.message ?? '校验未通过')
     }
     return out
   }
@@ -48,6 +120,14 @@ export function fieldErrorsFrom(details: unknown): Record<string, string> {
     if (obj.fields && typeof obj.fields === 'object') fromObj(obj.fields as Record<string, unknown>)
   }
   return out
+}
+
+export function friendlyErrorMessage(rawMessage: string | undefined, fieldErrors: Record<string, string>): string {
+  const reasons = Object.values(fieldErrors).filter(Boolean)
+  if (reasons.length > 0 && (!rawMessage || rawMessage === '参数校验失败' || rawMessage === '请求参数错误')) {
+    return reasons.slice(0, 2).join('；')
+  }
+  return rawMessage || '请求失败'
 }
 
 /* ==========================================================================
@@ -76,9 +156,21 @@ export type RawListingCard = {
   decoration_name?: string
 }
 
-/** 卡片：缺失的比例按 4:3 兜底；缺失的上架文案/etc 保持 undefined（页面据此不渲染） */
+function derivePublishedLabel(iso?: string | null): string | undefined {
+  if (!iso) return undefined
+  const ts = Date.parse(iso)
+  if (Number.isNaN(ts)) return undefined
+  const days = Math.max(0, Math.floor((Date.now() - ts) / 86400000))
+  if (days === 0) return '今天上架'
+  if (days === 1) return '昨天上架'
+  if (days <= 30) return `${days} 天前上架`
+  return '近期在架'
+}
+
+/** 卡片：缺失的比例按 4:3 兜底；上架文案优先用后端给的 published_label，其次由 published_at 推算 */
 export function adaptListingCard(raw: RawListingCard): ListingCard {
   const cover = mediaUrl(raw.cover) ?? ''
+  const publishedAt = raw.published_at ?? null
   return {
     id: raw.id,
     title: raw.title,
@@ -93,8 +185,8 @@ export function adaptListingCard(raw: RawListingCard): ListingCard {
     orientation_name: raw.orientation_name,
     decoration_name: raw.decoration_name,
     rent: raw.rent ?? 0,
-    published_at: raw.published_at ?? null,
-    published_label: raw.published_label,
+    published_at: publishedAt,
+    published_label: raw.published_label || derivePublishedLabel(publishedAt),
     tags: raw.tags ?? [],
   }
 }
@@ -142,8 +234,56 @@ export type RawListingDetail = RawListingCard & {
   favorited?: boolean
 }
 
+const ORIENTATION_LABEL: Record<string, string> = {
+  south: '南',
+  north: '北',
+  east: '东',
+  west: '西',
+  southeast: '东南',
+  southwest: '西南',
+  northeast: '东北',
+  northwest: '西北',
+  north_south: '南北',
+  east_west: '东西',
+}
+
+export const DECORATION_LABEL: Record<string, string> = {
+  fine: '精装',
+  simple: '简装',
+  rough: '毛坯',
+  luxury: '豪装',
+}
+
+const HOUSE_TYPE_LABEL: Record<string, string> = {
+  apartment: '普通住宅',
+  villa: '别墅',
+  loft: '公寓',
+  townhouse: '洋房',
+  old: '老破小',
+  new: '新小区',
+  dorm: '合租公寓',
+  student: '学生公寓',
+  other: '其他',
+}
+
+const PAYMENT_METHOD_LABEL: Record<string, string> = {
+  monthly: '月付',
+  quarterly: '季付',
+  half_yearly: '半年付',
+  yearly: '年付',
+}
+
+const VIEWING_METHOD_LABEL: Record<string, string> = {
+  onsite: '随时看房',
+  appointment: '预约看房',
+  virtual: '视频看房',
+}
+
 export function adaptListingDetail(raw: RawListingDetail): ListingDetail {
   const card = adaptListingCard(raw)
+  const rawOri = raw.spec?.orientation ?? ''
+  const rawDec = raw.spec?.decoration ?? ''
+  const rawHt = raw.spec?.house_type ?? ''
   return {
     ...card,
     description: raw.description ?? '',
@@ -161,9 +301,9 @@ export function adaptListingDetail(raw: RawListingDetail): ListingDetail {
       baths: raw.spec?.baths ?? 0,
       floor: raw.spec?.floor ?? null,
       total_floor: raw.spec?.total_floor ?? null,
-      orientation: raw.spec?.orientation ?? '',
-      decoration: raw.spec?.decoration ?? '',
-      house_type: raw.spec?.house_type ?? '',
+      orientation: ORIENTATION_LABEL[rawOri] ?? rawOri,
+      decoration: DECORATION_LABEL[rawDec] ?? rawDec,
+      house_type: HOUSE_TYPE_LABEL[rawHt] ?? rawHt,
       rent_type: (raw.spec?.rent_type as 'whole' | 'shared') ?? 'whole',
       available_date: raw.spec?.available_date ?? '',
       min_lease_months: raw.spec?.min_lease_months ?? 0,
@@ -187,8 +327,8 @@ export function adaptListingDetail(raw: RawListingDetail): ListingDetail {
       verified: raw.merchant?.verified ?? false,
     },
     status: raw.status ?? 'online',
-    payment_method: raw.payment_method ?? null,
-    viewing_method: raw.viewing_method ?? null,
+    payment_method: raw.payment_method ? (PAYMENT_METHOD_LABEL[raw.payment_method] ?? raw.payment_method) : null,
+    viewing_method: raw.viewing_method ? (VIEWING_METHOD_LABEL[raw.viewing_method] ?? raw.viewing_method) : null,
     parking: raw.parking ?? null,
     related: raw.related?.map(adaptListingCard),
     region_code: raw.region_code,
@@ -272,5 +412,8 @@ export function mediaUrl(url?: string | null): string | undefined {
 /** 反向：把媒体 URL 还原成 object_key（提交房源/资质时用） */
 export function objectKeyOf(url?: string | null): string {
   if (!url) return ''
-  return url.replace(/^https?:\/\/[^/]+/, '').replace(/^\/(files|mock-files)\//, '')
+  return url
+    .split(/[?#]/)[0]
+    .replace(/^https?:\/\/[^/]+/, '')
+    .replace(/^\/(api\/v1\/files|files|media|mock-files)\//, '')
 }

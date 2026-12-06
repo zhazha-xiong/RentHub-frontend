@@ -26,25 +26,34 @@ type Row = {
 
 
 const router = useRouter()
-const rows = ref<Row[]>([])
+const allRows = ref<Row[]>([])
 const counts = ref<Record<string, number>>({})
 const loading = ref(true)
 const statusFilter = ref('all')
 const keyword = ref('')
 
-const noteText = computed(
-  () =>
-    `${counts.value.all ?? 0} 套 · 在架 ${counts.value.online ?? 0} · 已出租 ${counts.value.rented ?? 0} · 已下架 ${counts.value.offline ?? 0}`,
-)
+const rows = computed(() => {
+  const kw = keyword.value.trim().toLowerCase()
+  return allRows.value.filter((row) => {
+    if (statusFilter.value !== 'all' && row.status !== statusFilter.value) return false
+    if (kw && !row.title.toLowerCase().includes(kw) && !row.region_name.toLowerCase().includes(kw)) return false
+    return true
+  })
+})
+
+const noteText = computed(() => {
+  if (counts.value.all != null) {
+    return `${counts.value.all} 套 · 在架 ${counts.value.online ?? 0} · 已出租 ${counts.value.rented ?? 0} · 已下架 ${counts.value.offline ?? 0}`
+  }
+  const total = allRows.value.length
+  return rows.value.length === total ? `共 ${total} 套` : `筛选 ${rows.value.length} / ${total} 套`
+})
 
 async function load() {
   loading.value = true
   try {
-    const data = await merchantApi.listings({
-      status: statusFilter.value === 'all' ? undefined : statusFilter.value,
-      keyword: keyword.value.trim() || undefined,
-    })
-    rows.value = data.items as unknown as Row[]
+    const data = await merchantApi.listings({ limit: 50 })
+    allRows.value = data.items as unknown as Row[]
     counts.value = data.counts
   } catch (err) {
     message.error((err as Error).message)
@@ -74,9 +83,9 @@ function confirmToggle(row: Row) {
   })
 }
 
-/** 已出租的房源不能上下架，只能去看它的订单 */
+/** 草稿/在架/已下架可切换状态；已出租/已锁定的房源只能查看订单 */
 function canToggle(row: Row) {
-  return row.status === 'online' || row.status === 'offline'
+  return row.status === 'online' || row.status === 'offline' || row.status === 'draft'
 }
 
 onMounted(load)
@@ -102,6 +111,7 @@ onMounted(load)
       />
       <select v-model="statusFilter" class="select-sm" aria-label="状态筛选" @change="load">
         <option value="all">全部状态</option>
+        <option value="draft">草稿</option>
         <option value="online">在架</option>
         <option value="rented">已出租</option>
         <option value="offline">已下架</option>

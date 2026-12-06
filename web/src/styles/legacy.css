@@ -70,7 +70,7 @@ h2{margin:0;font-size:16px;font-weight:600}
 .btn[disabled]{background:var(--fill);border-color:var(--border);color:var(--text-3);cursor:not-allowed}
 .btn[disabled]:hover{background:var(--fill);border-color:var(--border);color:var(--text-3)}
 .btn.link{background:none;border:0;color:var(--primary);padding:0;height:auto}
-input[type=text],input[type=password],input[type=search],input[type=date],input[type=number],select,textarea{
+input[type=text],input[type=tel],input[type=password],input[type=search],input[type=date],input[type=number],select,textarea{
   font:inherit;font-size:14px;color:var(--text);background:#fff;border:1px solid var(--border);
   border-radius:var(--r-ctl);padding:0 12px;height:36px;width:100%;transition:border-color .15s}
 textarea{padding:8px 12px;height:auto;resize:vertical;line-height:1.5715}

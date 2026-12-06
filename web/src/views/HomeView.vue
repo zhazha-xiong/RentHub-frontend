@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from 'vue'
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import { favoriteApi, listingApi } from '@/api'
 import { useAuthStore } from '@/stores/auth'
@@ -8,6 +8,8 @@ import { useMetaStore } from '@/stores/meta'
 import type { ListingCard, ListingQuery, Sort } from '@/api/types'
 import { money } from '@/utils/format'
 import ListingCardView from '@/components/ListingCard.vue'
+
+defineOptions({ name: 'HomeView' })
 
 /**
  * 找房首页 —— 结构和 class 完全沿用旧版 index.html：
@@ -43,8 +45,8 @@ const rentRangeDirty = computed(() => rentMinText.value.trim() !== '' || rentMax
 
 const items = ref<ListingCard[]>([])
 const cursor = ref<string | null>(null)
-/** 本次筛选命中的套数（RTM 31 要求随筛选变化） */
-const total = ref(0)
+/** 本次筛选命中的套数（后端未返回时置为 null，避免把首屏分页 12 套误报为总数） */
+const total = ref<number | null>(null)
 /** 今日新上套数：由后端 stats 给（与筛选无关的全站增量） */
 const todayNew = ref(0)
 /** 一句话搜索没有精确命中时后端给的说明（空字符串表示精确命中） */
@@ -53,9 +55,30 @@ const loading = ref(false)
 const loaded = ref(false)
 const favorited = ref<Set<number>>(new Set())
 const sentinel = ref<HTMLElement | null>(null)
+const colCount = ref(3)
+let savedScrollY = 0
+let isDeactivated = false
 
 let io: IntersectionObserver | null = null
 let reloadTimer: ReturnType<typeof setTimeout> | null = null
+
+/**
+ * 显式 Flex 列分桶瀑布流：避免 CSS multi-column (`column-count`) 在下拉追加下一页或图片加载时
+ * 将已渲染卡片跨列重排导致整屏图片闪动。已加载的卡片永远锁定在原列，新卡片只往列底追加。
+ */
+const columns = computed<ListingCard[][]>(() => {
+  const n = Math.max(1, colCount.value)
+  const cols: ListingCard[][] = Array.from({ length: n }, () => [])
+  items.value.forEach((item, idx) => {
+    cols[idx % n].push(item)
+  })
+  return cols
+})
+
+function updateColCount() {
+  const w = window.innerWidth
+  colCount.value = w <= 640 ? 1 : w <= 980 ? 2 : 3
+}
 
 const rentOptions = computed(() =>
   (meta.filters?.rent_buckets ?? []).map((b, i) => ({
@@ -106,7 +129,7 @@ function buildQuery(next?: string): ListingQuery {
   return q
 }
 
-async function load(reset = true) {
+async function load(reset = true, scrollTop = false) {
   if (loading.value) return
   loading.value = true
   try {
@@ -115,12 +138,14 @@ async function load(reset = true) {
     cursor.value = data.next_cursor
     if (reset) {
       /* RTM 31：统计随筛选变化 —— total 是本次筛选结果数，不是全站在架数 */
-      total.value = (data as { total?: number }).total ?? data.items.length
-      const stats = (data as { stats?: { today_new?: number } }).stats
-      todayNew.value = stats?.today_new ?? 0
+      total.value = data.total
+      todayNew.value = data.stats?.today_new ?? 0
       relaxedNote.value = (data as { relaxed_note?: string }).relaxed_note ?? ''
       loaded.value = true
-      window.scrollTo({ top: 0 })
+      if (scrollTop) {
+        savedScrollY = 0
+        window.scrollTo({ top: 0 })
+      }
     }
   } catch (err) {
     message.error((err as Error).message)
@@ -131,7 +156,7 @@ async function load(reset = true) {
 
 function scheduleReload() {
   if (reloadTimer) clearTimeout(reloadTimer)
-  reloadTimer = setTimeout(() => void load(true), 260)
+  reloadTimer = setTimeout(() => void load(true, true), 260)
 }
 
 watch(
@@ -221,19 +246,50 @@ async function toggleFavorite(item: ListingCard) {
   }
 }
 
-onMounted(async () => {
-  await meta.ensure()
-  await load(true)
+function setupObserver() {
+  io?.disconnect()
   io = new IntersectionObserver(
     (entries) => {
-      if (entries.some((e) => e.isIntersecting) && cursor.value && !loading.value) void load(false)
+      if (!isDeactivated && entries.some((e) => e.isIntersecting) && cursor.value && !loading.value) {
+        void load(false)
+      }
     },
-    { rootMargin: '400px 0px' },
+    { rootMargin: '420px 0px' },
   )
   if (sentinel.value) io.observe(sentinel.value)
+}
+
+onBeforeRouteLeave(() => {
+  savedScrollY = window.scrollY
+})
+
+onDeactivated(() => {
+  isDeactivated = true
+  io?.disconnect()
+})
+
+onActivated(() => {
+  isDeactivated = false
+  updateColCount()
+  setupObserver()
+  if (savedScrollY > 0) {
+    const targetY = savedScrollY
+    void nextTick(() => {
+      window.scrollTo({ top: targetY, behavior: 'instant' })
+    })
+  }
+})
+
+onMounted(async () => {
+  updateColCount()
+  window.addEventListener('resize', updateColCount, { passive: true })
+  await meta.ensure()
+  await load(true, false)
+  setupObserver()
 })
 
 onBeforeUnmount(() => {
+  window.removeEventListener('resize', updateColCount)
   io?.disconnect()
   if (reloadTimer) clearTimeout(reloadTimer)
 })
@@ -352,28 +408,37 @@ onBeforeUnmount(() => {
           {{ s.label }}
         </button>
       </div>
-      <p class="note">{{ total }} 套符合条件<template v-if="todayNew"> · 今日新上 {{ todayNew }} 套</template></p>
+      <p class="note">
+        <template v-if="total !== null">{{ total }} 套符合条件</template>
+        <template v-else-if="loaded">已加载 {{ items.length }}{{ cursor ? '+' : '' }} 套房源</template>
+        <template v-else>正在统计房源…</template>
+        <template v-if="todayNew"> · 今日新上 {{ todayNew }} 套</template>
+      </p>
     </div>
 
     <!-- 一句话搜索没精确命中时，把后端给的说明原样显示出来（不假装精确结果） -->
     <p v-if="relaxedNote" class="hint" style="margin: 0 0 12px">{{ relaxedNote }}</p>
 
-    <section class="masonry" aria-label="房源列表">
+    <section class="masonry masonry-stable" aria-label="房源列表">
       <template v-if="loaded">
-        <ListingCardView
-          v-for="item in items"
-          :key="item.id"
-          :listing="item"
-          :favorited="favorited.has(item.id)"
-          @toggle-favorite="toggleFavorite"
-        />
+        <div v-for="(col, colIdx) in columns" :key="colIdx" class="masonry-col">
+          <ListingCardView
+            v-for="item in col"
+            :key="item.id"
+            :listing="item"
+            :favorited="favorited.has(item.id)"
+            @toggle-favorite="toggleFavorite"
+          />
+        </div>
       </template>
 
       <template v-else>
-        <div v-for="i in 6" :key="i" class="skeleton-card">
-          <div class="sk-img" />
-          <div class="sk-line" />
-          <div class="sk-line short" />
+        <div v-for="colIdx in colCount" :key="colIdx" class="masonry-col">
+          <div v-for="rowIdx in 2" :key="rowIdx" class="skeleton-card">
+            <div class="sk-img" />
+            <div class="sk-line" />
+            <div class="sk-line short" />
+          </div>
         </div>
       </template>
     </section>

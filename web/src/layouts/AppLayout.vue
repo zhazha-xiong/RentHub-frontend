@@ -128,7 +128,14 @@ onUnmounted(() => {
 
     <div class="sheet">
       <div class="page" :class="{ narrow: route.meta.narrow }">
-        <router-view />
+        <router-view v-slot="{ Component, route: curRoute }">
+          <keep-alive include="HomeView">
+            <component
+              :is="Component"
+              :key="curRoute.name === 'home' ? 'home' : curRoute.fullPath"
+            />
+          </keep-alive>
+        </router-view>
         <footer class="foot">
           <span>栖居 RentHub · 大连 · 教学演示数据</span>
           <span>演示图片来自 Wikimedia Commons（CC0 / CC BY 2.0 / CC BY-SA 4.0），出处见 credits.json</span>

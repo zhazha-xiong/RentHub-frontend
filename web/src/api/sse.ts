@@ -5,6 +5,7 @@
  * 仍走同一份 /api/v1 契约，因此假后端与真后端（FastAPI EventSourceResponse）通用。
  */
 import { API_BASE, ApiError } from './http'
+import { adaptListingCard, type RawListingCard } from './contract'
 import { getAccessToken } from './token'
 import type { ListingCard } from './types'
 
@@ -90,9 +91,11 @@ export async function streamChat(
         handlers.onOptions?.(p.group, p.items)
         break
       }
-      case 'cards':
-        handlers.onCards?.((payload as { items: ListingCard[] }).items)
+      case 'cards': {
+        const rawItems = (payload as { items?: RawListingCard[] }).items ?? []
+        handlers.onCards?.(rawItems.map((i) => adaptListingCard(i)))
         break
+      }
       case 'error': {
         const p = payload as { code: string; message: string }
         handlers.onError?.(new ApiError(p.message, { code: p.code }))
@@ -109,7 +112,7 @@ export async function streamChat(
   for (;;) {
     const { done: finished, value } = await reader.read()
     if (finished) break
-    buffer += decoder.decode(value, { stream: true })
+    buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n')
     let idx = buffer.indexOf('\n\n')
     while (idx >= 0) {
       dispatch(buffer.slice(0, idx))
