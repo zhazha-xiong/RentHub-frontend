@@ -762,6 +762,8 @@ function shuffle(list) {
   return arr
 }
 
+api['GET /api/v1/listings/mine'] = async (ctx) => merchantListingsHandler(ctx)
+
 api['GET /api/v1/listings/:id'] = async ({ params, req }) => {
   const l = listingById(params.id)
   if (!l) fail(404, CODES.NOT_FOUND, '房源不存在或已删除')
@@ -1497,7 +1499,6 @@ const merchantListingsHandler = async ({ req, q }) => {
   }
 }
 
-api['GET /api/v1/listings/mine'] = merchantListingsHandler
 api['GET /api/v1/merchant/listings'] = merchantListingsHandler
 
 api['GET /api/v1/merchant/summary'] = async ({ req }) => {
