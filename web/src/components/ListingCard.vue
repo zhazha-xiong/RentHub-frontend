@@ -59,7 +59,7 @@ const meta = computed(() =>
         <span v-for="tag in listing.tags" :key="tag" class="tag">{{ tag }}</span>
       </p>
       <p class="card-foot">
-        <span class="when">{{ listing.published_label ?? '待上架' }}</span>
+        <span class="when">{{ listing.published_label || '在租' }}</span>
         <span class="price"><b>{{ money(listing.rent) }}</b> 元/月</span>
       </p>
     </div>

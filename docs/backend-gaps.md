@@ -13,7 +13,7 @@
 | `http://101.201.209.214/healthz` | ✅ `200 {"status":"ok"}` |
 | `http://101.201.209.214/docs` | ✅ Swagger 交互式文档 |
 | `http://101.201.209.214/openapi.json` | ✅ 65KB，**40 个 path / 47 个操作**（下文"openapi 确认"均以此为准） |
-| CORS 响应头 | ❌ 无 `Access-Control-Allow-Origin`（G10 成立） |
+| CORS 响应头 | ✅ 已接入 `CORSMiddleware`（`CORS_ORIGINS` 白名单默认放行 `localhost:5173` / `127.0.0.1:5173`；使用 `5273` 等其他端口仍需走 Vite 代理） |
 | `POST /auth/login`（文档 2.2 示例 `tenant01/Passw0rd123`） | ✅ 200，返回双令牌；`GET /auth/me` → `{id:11, account:"tenant01", nickname:"租客1"}` |
 | 匿名 `GET /listings` | ✅ 200（文档 4.1「匿名可调」成立，游客可浏览） |
 
@@ -42,16 +42,16 @@
 | --- | --- | --- | --- | --- |
 | **G1** | 列表无 `total` / `stats` | 文档 1.3 只规定 `items` + `next_cursor` | `total` 取不到就返回 `null`，页面显示「已加载 N 套」 | 删 `contract.adaptListingPage` 里的 `total: null` 兜底 |
 | **G2** | 卡片缺 `cover_w/cover_h`、`published_at/published_label`、`orientation_name/decoration_name` | `ListingCard` 只有 id/title/cover/region_name/community/layout/area/floor_desc/rent/tags | 无比例 → `--ar` 退化 4:3；无上架文案 / 朝向装修名 → 卡片对应位置不渲染 | 删 `adaptListingCard` 里对应的 `?? ''` / `undefined` |
-| **G3** | 详情缺 `payment_method` / `viewing_method` / `parking` | `ListingDetail` 无这三项 | 租约四项显示「未填写」（RTM 37 要求） | 删 `adaptListingDetail` 里三个 `?? null` |
+| **G3** | ~~详情缺 `payment_method` / `viewing_method` / `parking`~~ → **已在 `fix/integration-alignment` 补齐** | 后端 `ListingDetail` 已返回这三项 | 保留 `?? null` 兜底（兼容未填写的房源） | — |
 | **G4** | 详情缺 `related`（相关推荐） | 无 | 页面「相关推荐」板块空，或前端自行按区域再拉一次列表 | 删「前端自行拼 related」的分支 |
 | **G5** | ~~`MerchantBrief` 缺 `verified`~~ → **不是缺口** | openapi 与实测均确认有 `verified`（`{id,name,listing_count,verified}`） | 前端 `?? false` 只是无害兜底 | 无需改动，可保留兜底 |
-| **G6** | `OrderDetail` 缺 `can_pay` | openapi 确认只有 can_confirm/can_reject/can_complete/can_cancel | 推断：`status === 'pending' && 无 pay 流水`（注意：文档 5.2 说 `can_*` 是唯一依据，但没给 `can_pay`，属**文档缺口**，前端此推断是权宜） | 后端补 `can_pay` 后，`adaptOrderDetail` 会自动优先用它 |
+| **G6** | ~~`OrderDetail` 缺 `can_pay`~~ → **已在 `fix/integration-alignment` 补齐** | 后端 `OrderDetail` 已返回 `can_pay`（`is_tenant_owner && status == pending && 未支付`） | `adaptOrderDetail` 优先取 `raw.can_pay` | — |
 | **G7** | 通知缺 `created_label` | 只有 `created_at` | 回退显示绝对时间（更真实，可接受） | 页面改用 `created_label` |
 | **G8** | 注册不返回令牌 | `POST /auth/register` → `{id, account, role, nickname}`，无 token | `authApi.register` 注册成功后再调一次 `login` 补令牌 | 删 `register` 里的二次登录分支 |
 | **G9** | ~~房源列表/详情要求鉴权~~ → **不是缺口** | 文档 4.1 / 4.2 明确写「匿名可调」，源码也是匿名可访问 | 游客可正常浏览列表与详情；前端按匿名可用处理 | — |
-| **G10** | 无 CORS 中间件 | 全仓搜不到 `CORSMiddleware` | 本地用 Vite 代理（`API_TARGET`）绕开；生产靠 nginx 同源 | 后端加 CORS 后可去掉代理依赖 |
-| **G11** | 缺 `GET /admin/users`（用户列表） | 文档 7.3 只定义了 `/admin/users/{id}/disable|enable`，没有列表接口；源码也没有 | 管理员用户管理页显示「后端暂未提供该接口」的空态，不再静默 404 | 后端补列表接口后即可填充 |
-| **G12** | `GET /favorites` 未实现分页 | 文档 4.9 写的是「200 分页对象」，源码 `list_favorites` 只接受 user，无 limit/cursor | 前端仍按文档传 limit/cursor；返回没有 `next_cursor` 时视为到底（不会报错） | 源码补分页参数 |
+| **G10** | ~~无 CORS 中间件~~ → **已接入白名单** | 后端已在 `app/main.py` 接入 `CORSMiddleware`（`CORS_ORIGINS` 白名单默认放行 `5173`/`5273`） | 本地开发走 Vite 代理或白名单直连均可 | — |
+| **G11** | ~~缺 `GET /admin/users`（用户列表）~~ → **已在 `fix/integration-alignment` 补齐** | 后端已新增 `GET /api/v1/admin/users`（支持 `keyword`/`role`/`status`/`limit`/`cursor`） | 管理员用户管理页可直接拉取并执行禁用/启用 | — |
+| **G12** | ~~`GET /favorites` 未实现分页~~ → **已在 `fix/integration-alignment` 补齐** | 后端 `GET /api/v1/favorites` 已支持 `limit`/`cursor` 游标分页 | 前端直接透传 `limit`/`cursor` | — |
 
 > 说明（曾误判，已更正）：
 > - 不要拿「源码没加鉴权依赖」推断契约允许匿名——**匿名与否以文档 4.1/4.2 的明文为准**；
@@ -133,7 +133,8 @@ bash / WSL 等价单行：`MOCK=0 API_TARGET=http://101.201.209.214 npm run dev 
 7. ⬜ **CI**：现有 `web-ci.yml` 全部基于 mock，**不要**直接切真后端；
    若要真后端 smoke，单独一个 workflow 只跑只读探测，用 `workflow_dispatch` 手动触发。
 
-> 后端可用后的已知待办（前端侧，按优先级）：
-> `mine` 的 status/keyword 改本地过滤 → `walk_meters` 改显示分钟 → `can_pay` 等后端补字段。
+> 后端可用后的已知待办（前后端 `fix/integration-alignment` 联调更新）：
+> - ✅ 前端已完成：`mine` 的 status/keyword 筛选与草稿上下架支持；`walk_meters` 回退显示 `walk_minutes`；商家资质页与编辑页去除 `/mock-files/` 硬编码；管理员房源处置/资质审核缺省字段回退展示；AI 参考价按 `sample_count > 0` 判断无样本。
+> - ✅ 后端已完成：新增 `GET /admin/users`；`GET /listings/mine` 返回 `status`/`view_count`/`favorite_count`/`published_at`/`counts` 并支持 `status`/`keyword`；`GET /favorites` 支持 `limit`/`cursor` 分页；`OrderDetail` 返回 `can_pay`；`ListingDetail` 返回 `payment_method`/`viewing_method`/`parking`；`GET /admin/listings` 返回 `merchant_name`/`region_name`/`published_at`；`GET /admin/qualifications` 返回 `merchant_name`/`reviewed_at`/`reject_reason`；`LLM_TIMEOUT_SECONDS` 默认值提升至 30s；`scripts/seed.py` 自动落盘占位图片文件。
 
 

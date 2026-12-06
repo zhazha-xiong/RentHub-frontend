@@ -76,9 +76,21 @@ export type RawListingCard = {
   decoration_name?: string
 }
 
-/** 卡片：缺失的比例按 4:3 兜底；缺失的上架文案/etc 保持 undefined（页面据此不渲染） */
+function derivePublishedLabel(iso?: string | null): string | undefined {
+  if (!iso) return undefined
+  const ts = Date.parse(iso)
+  if (Number.isNaN(ts)) return undefined
+  const days = Math.max(0, Math.floor((Date.now() - ts) / 86400000))
+  if (days === 0) return '今天上架'
+  if (days === 1) return '昨天上架'
+  if (days <= 30) return `${days} 天前上架`
+  return '近期在架'
+}
+
+/** 卡片：缺失的比例按 4:3 兜底；上架文案优先用后端给的 published_label，其次由 published_at 推算 */
 export function adaptListingCard(raw: RawListingCard): ListingCard {
   const cover = mediaUrl(raw.cover) ?? ''
+  const publishedAt = raw.published_at ?? null
   return {
     id: raw.id,
     title: raw.title,
@@ -93,8 +105,8 @@ export function adaptListingCard(raw: RawListingCard): ListingCard {
     orientation_name: raw.orientation_name,
     decoration_name: raw.decoration_name,
     rent: raw.rent ?? 0,
-    published_at: raw.published_at ?? null,
-    published_label: raw.published_label,
+    published_at: publishedAt,
+    published_label: raw.published_label || derivePublishedLabel(publishedAt),
     tags: raw.tags ?? [],
   }
 }
@@ -142,8 +154,56 @@ export type RawListingDetail = RawListingCard & {
   favorited?: boolean
 }
 
+const ORIENTATION_LABEL: Record<string, string> = {
+  south: '南',
+  north: '北',
+  east: '东',
+  west: '西',
+  southeast: '东南',
+  southwest: '西南',
+  northeast: '东北',
+  northwest: '西北',
+  north_south: '南北',
+  east_west: '东西',
+}
+
+const DECORATION_LABEL: Record<string, string> = {
+  fine: '精装',
+  simple: '简装',
+  rough: '毛坯',
+  luxury: '豪装',
+}
+
+const HOUSE_TYPE_LABEL: Record<string, string> = {
+  apartment: '普通住宅',
+  villa: '别墅',
+  loft: '公寓',
+  townhouse: '洋房',
+  old: '老破小',
+  new: '新小区',
+  dorm: '合租公寓',
+  student: '学生公寓',
+  other: '其他',
+}
+
+const PAYMENT_METHOD_LABEL: Record<string, string> = {
+  monthly: '月付',
+  quarterly: '季付',
+  half_yearly: '半年付',
+  yearly: '年付',
+}
+
+const VIEWING_METHOD_LABEL: Record<string, string> = {
+  onsite: '随时看房',
+  appointment: '预约看房',
+  virtual: '视频看房',
+}
+
 export function adaptListingDetail(raw: RawListingDetail): ListingDetail {
   const card = adaptListingCard(raw)
+  const rawOri = raw.spec?.orientation ?? ''
+  const rawDec = raw.spec?.decoration ?? ''
+  const rawHt = raw.spec?.house_type ?? ''
   return {
     ...card,
     description: raw.description ?? '',
@@ -161,9 +221,9 @@ export function adaptListingDetail(raw: RawListingDetail): ListingDetail {
       baths: raw.spec?.baths ?? 0,
       floor: raw.spec?.floor ?? null,
       total_floor: raw.spec?.total_floor ?? null,
-      orientation: raw.spec?.orientation ?? '',
-      decoration: raw.spec?.decoration ?? '',
-      house_type: raw.spec?.house_type ?? '',
+      orientation: ORIENTATION_LABEL[rawOri] ?? rawOri,
+      decoration: DECORATION_LABEL[rawDec] ?? rawDec,
+      house_type: HOUSE_TYPE_LABEL[rawHt] ?? rawHt,
       rent_type: (raw.spec?.rent_type as 'whole' | 'shared') ?? 'whole',
       available_date: raw.spec?.available_date ?? '',
       min_lease_months: raw.spec?.min_lease_months ?? 0,
@@ -187,8 +247,8 @@ export function adaptListingDetail(raw: RawListingDetail): ListingDetail {
       verified: raw.merchant?.verified ?? false,
     },
     status: raw.status ?? 'online',
-    payment_method: raw.payment_method ?? null,
-    viewing_method: raw.viewing_method ?? null,
+    payment_method: raw.payment_method ? (PAYMENT_METHOD_LABEL[raw.payment_method] ?? raw.payment_method) : null,
+    viewing_method: raw.viewing_method ? (VIEWING_METHOD_LABEL[raw.viewing_method] ?? raw.viewing_method) : null,
     parking: raw.parking ?? null,
     related: raw.related?.map(adaptListingCard),
     region_code: raw.region_code,
@@ -272,5 +332,8 @@ export function mediaUrl(url?: string | null): string | undefined {
 /** 反向：把媒体 URL 还原成 object_key（提交房源/资质时用） */
 export function objectKeyOf(url?: string | null): string {
   if (!url) return ''
-  return url.replace(/^https?:\/\/[^/]+/, '').replace(/^\/(files|mock-files)\//, '')
+  return url
+    .split(/[?#]/)[0]
+    .replace(/^https?:\/\/[^/]+/, '')
+    .replace(/^\/(api\/v1\/files|files|media|mock-files)\//, '')
 }

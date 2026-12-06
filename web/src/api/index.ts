@@ -70,8 +70,21 @@ export const authApi = {
 }
 
 /* ---------------- 字典 ---------------- */
+const DEFAULT_DECORATIONS = [
+  { code: 'fine', name: '精装' },
+  { code: 'simple', name: '简装' },
+  { code: 'luxury', name: '豪装' },
+  { code: 'rough', name: '毛坯' },
+]
+
 export const metaApi = {
-  filters: () => request<FiltersResp>({ url: '/meta/filters', method: 'GET' }),
+  filters: async (): Promise<FiltersResp> => {
+    const data = await request<FiltersResp>({ url: '/meta/filters', method: 'GET' })
+    return {
+      ...data,
+      decorations: data.decorations?.length ? data.decorations : DEFAULT_DECORATIONS,
+    }
+  },
   houseTypes: () => request<FiltersResp>({ url: '/meta/filters', method: 'GET' }).then((f) => f.house_types),
 }
 
@@ -159,12 +172,33 @@ export const noticeApi = {
 
 /* ---------------- 管理员 ---------------- */
 export const adminApi = {
-  qualifications: (status?: string) =>
-    request<{ items: QualificationItem[]; next_cursor?: string | null }>({
+  qualifications: async (status?: string) => {
+    const raw = await request<{
+      items: (Partial<QualificationItem> & { id: number; user_id?: number; shop_name?: string | null; status: QualificationItem['status'] })[]
+      next_cursor?: string | null
+    }>({
       url: '/admin/qualifications',
       method: 'GET',
       params: status ? { status } : {},
-    }),
+    })
+    return {
+      items: (raw.items ?? []).map((item) => ({
+        id: item.id,
+        merchant_name:
+          item.merchant_name ||
+          item.shop_name ||
+          item.legal_name ||
+          (item.user_id != null ? `商家 #${item.user_id}` : '未命名商家'),
+        legal_name: item.legal_name ?? '',
+        status: item.status,
+        files: item.files ?? [],
+        submitted_at: item.submitted_at ?? null,
+        reviewed_at: item.reviewed_at ?? null,
+        reject_reason: item.reject_reason ?? null,
+      })),
+      next_cursor: raw.next_cursor ?? null,
+    }
+  },
   approve: (id: number) => request<{ id: number; status: string }>({ url: `/admin/qualifications/${id}/approve`, method: 'POST' }),
   reject: (id: number, reason: string) =>
     request<{ id: number; status: string }>({ url: `/admin/qualifications/${id}/reject`, method: 'POST', data: { reason } }),
@@ -173,20 +207,24 @@ export const adminApi = {
       items: {
         id: number
         title: string
+        merchant_id?: number
         merchant_name?: string
+        region_code?: string
         region_name?: string
         rent: number
         status: string
         published_at?: string | null
+        updated_at?: string | null
       }[]
       next_cursor?: string | null
     }>({ url: '/admin/listings', method: 'GET', params: query })
     return {
       items: (raw.items ?? []).map((i) => ({
         ...i,
-        merchant_name: i.merchant_name ?? '',
+        merchant_name: i.merchant_name || (i.merchant_id != null ? `商家 #${i.merchant_id}` : ''),
         region_name: i.region_name ?? '',
-        published_at: i.published_at ?? null,
+        region_code: i.region_code ?? '',
+        published_at: i.published_at ?? i.updated_at ?? null,
       })),
     }
   },
@@ -205,12 +243,17 @@ export const adminApi = {
 
 /* ---------------- 商家 ---------------- */
 export const merchantApi = {
-  /* 文档 4.8 是 GET /listings/mine（商家看自己全部状态）；/merchant/listings 是旧的补充接口 */
-  listings: async (query: { status?: string; keyword?: string } = {}) => {
+  /* 文档 4.8 是 GET /listings/mine（商家看自己全部状态）；真后端仅接受 limit/cursor */
+  listings: async (query: { status?: string; keyword?: string; limit?: number; cursor?: string } = {}) => {
     const raw = await request<RawListingPage & { counts?: Record<string, number> }>({
       url: '/listings/mine',
       method: 'GET',
-      params: query,
+      params: {
+        ...(query.limit != null ? { limit: query.limit } : {}),
+        ...(query.cursor ? { cursor: query.cursor } : {}),
+        ...(query.status ? { status: query.status } : {}),
+        ...(query.keyword ? { keyword: query.keyword } : {}),
+      },
     })
     return {
       items: raw.items?.map((i) => {

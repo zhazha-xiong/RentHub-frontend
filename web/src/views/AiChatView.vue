@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import { streamChat } from '@/api/sse'
 import { ApiError } from '@/api/http'
 import type { ListingCard } from '@/api/types'
 import { useAuthStore } from '@/stores/auth'
+import { useMetaStore } from '@/stores/meta'
 import { money } from '@/utils/format'
+import { renderMarkdown } from '@/utils/markdown'
 
 interface Bubble {
   role: 'user' | 'assistant'
@@ -18,6 +20,7 @@ interface Bubble {
 }
 
 const auth = useAuthStore()
+const meta = useMetaStore()
 const route = useRoute()
 const router = useRouter()
 
@@ -26,6 +29,7 @@ const sending = ref(false)
 const sessionId = ref<number | null>(null)
 const bubbles = ref<Bubble[]>([])
 const listRef = ref<HTMLElement | null>(null)
+let activeAbort: AbortController | null = null
 
 const listingId = route.query.listing_id ? Number(route.query.listing_id) : undefined
 
@@ -62,13 +66,19 @@ async function send(text?: string) {
 
   input.value = ''
   bubbles.value.push({ role: 'user', text: content })
-  const reply: Bubble = { role: 'assistant', text: '', streaming: true }
-  bubbles.value.push(reply)
+  bubbles.value.push({ role: 'assistant', text: '', streaming: true })
+  /* 必须通过 bubbles.value[idx] 取响应式代理，直接改原始对象不会触发 Vue 逐字重渲染 */
+  const reply = bubbles.value[bubbles.value.length - 1]
   sending.value = true
   scrollToBottom()
 
+  activeAbort?.abort()
+  const controller = new AbortController()
+  activeAbort = controller
+  const timeoutId = setTimeout(() => controller.abort(), 22000)
+
   try {
-    await streamChat(
+    const done = await streamChat(
       {
         session_id: sessionId.value ?? undefined,
         scene: 'find_house',
@@ -90,31 +100,65 @@ async function send(text?: string) {
           reply.cards = items
         },
         onError: (err) => {
-          message.error(err.message)
+          message.warning(err.message)
         },
       },
+      controller.signal,
     )
+    if (done?.session_id) {
+      sessionId.value = done.session_id
+    }
   } catch (err) {
-    const apiErr = err as ApiError
-    message.error(apiErr.message || '对话失败，请稍后重试')
-    if (!reply.text) reply.text = '（本次回答失败，请重试）'
+    if ((err as { name?: string })?.name === 'AbortError') {
+      message.warning('AI 响应超时，请稍后重试')
+      if (!reply.text) reply.text = '（响应超时，请点击上方建议或重新发送重试）'
+    } else {
+      const apiErr = err as ApiError
+      message.error(apiErr.message || '对话失败，请稍后重试')
+      if (!reply.text) reply.text = '（本次回答失败，请重试）'
+    }
   } finally {
+    clearTimeout(timeoutId)
+    if (activeAbort === controller) activeAbort = null
     reply.streaming = false
     sending.value = false
     scrollToBottom()
   }
 }
 
-function conditionText(cond?: Record<string, unknown>) {
-  if (!cond) return ''
-  const map: Record<string, string> = { region: '区域', rooms: '室数', rentMax: '预算上限', hasElevator: '电梯', nearMetro: '近地铁' }
-  return Object.entries(cond)
-    .filter(([k]) => map[k])
-    .map(([k, v]) => (k === 'rentMax' ? `${map[k]} ${money(Number(v))} 元` : `${map[k]} ${String(v)}`))
-    .join(' · ')
+function stopGenerating() {
+  activeAbort?.abort()
 }
 
-onMounted(() => {
+function sendOption(group: string, opt: { label: string; value: string }) {
+  const val = opt.value.includes('=') ? opt.value : `${group}=${opt.value}`
+  void send(val)
+}
+
+function conditionText(cond?: Record<string, unknown>) {
+  if (!cond) return ''
+  const regionMap = new Map((meta.filters?.regions ?? []).map((r) => [r.code, r.name]))
+  const parts: string[] = []
+  const region = cond.region
+  if (region) parts.push(`区域 ${regionMap.get(String(region)) ?? String(region)}`)
+  const rooms = cond.rooms
+  if (rooms) parts.push(`${rooms} 室`)
+  const rentType = cond.rent_type ?? cond.rentType
+  if (rentType) parts.push(rentType === 'shared' ? '合租' : '整租')
+  const rentMin = cond.rent_min ?? cond.rentMin
+  const rentMax = cond.rent_max ?? cond.rentMax
+  if (rentMin && rentMax) parts.push(`预算 ${money(Number(rentMin))}–${money(Number(rentMax))} 元`)
+  else if (rentMax) parts.push(`预算上限 ${money(Number(rentMax))} 元`)
+  else if (rentMin) parts.push(`预算下限 ${money(Number(rentMin))} 元`)
+  if (cond.has_elevator || cond.hasElevator) parts.push('有电梯')
+  if (cond.near_metro || cond.nearMetro) parts.push('近地铁')
+  if (cond.metro_line) parts.push(`${cond.metro_line} 号线`)
+  if (cond.keyword) parts.push(`关键词「${cond.keyword}」`)
+  return parts.join(' · ')
+}
+
+onMounted(async () => {
+  void meta.ensure()
   if (listingId) {
     bubbles.value.push({ role: 'assistant', text: '我可以基于这套房源帮你比较同区域的租金与相似房源，直接问我就行。' })
   } else {
@@ -123,6 +167,14 @@ onMounted(() => {
       text: '你好，我是找房助手。告诉我区域、预算、户型、是否要电梯，我会帮你筛选并在详情里做对比。',
     })
   }
+  const initialQuery = typeof route.query.q === 'string' ? route.query.q.trim() : ''
+  if (initialQuery) {
+    await send(initialQuery)
+  }
+})
+
+onBeforeUnmount(() => {
+  activeAbort?.abort()
 })
 </script>
 
@@ -148,17 +200,25 @@ onMounted(() => {
               <template v-else><span class="ava-a">助</span>找房助手</template>
             </p>
             <div class="bubble">
-              {{ b.text }}<span v-if="b.streaming" aria-hidden="true">▍</span>
+              <template v-if="b.role === 'user'">
+                <div class="md-user">{{ b.text }}</div>
+              </template>
+              <template v-else>
+                <span v-if="b.streaming && !b.text" class="ai-thinking">正在思考并检索房源…</span>
+                <!-- renderMarkdown 先对源串做 HTML 实体转义再生成基础排版标签，无 XSS 风险 -->
+                <div v-else class="md-body" v-html="renderMarkdown(b.text)" />
+                <span v-if="b.streaming" class="stream-caret" aria-hidden="true">▍</span>
+              </template>
 
-              <p v-if="b.conditions && Object.keys(b.conditions).length" class="hint">
+              <p v-if="conditionText(b.conditions)" class="hint">
                 已识别条件：{{ conditionText(b.conditions) }}
               </p>
 
               <div v-if="b.options" class="q">
-                <button v-for="opt in b.options.items" :key="opt.value" type="button" @click="send(opt.value)">
+                <button v-for="opt in b.options.items" :key="opt.value" type="button" :disabled="sending" @click="sendOption(b.options.group, opt)">
                   {{ opt.label }}
                 </button>
-                <button type="button" class="skip" @click="send('跳过这一步')">跳过</button>
+                <button type="button" class="skip" :disabled="sending" @click="send('跳过这一步')">跳过</button>
               </div>
 
               <div v-if="b.cards?.length" class="mini">
@@ -174,7 +234,7 @@ onMounted(() => {
 
             <!-- 首条助手消息带 4 个建议问法（v2 的点选按钮就是 .q） -->
             <div v-if="i === 0 && !listingId" class="q">
-              <button v-for="s in SUGGESTIONS" :key="s" type="button" @click="send(s)">{{ s }}</button>
+              <button v-for="s in SUGGESTIONS" :key="s" type="button" :disabled="sending" @click="send(s)">{{ s }}</button>
             </div>
           </div>
         </div>
@@ -186,25 +246,31 @@ onMounted(() => {
             placeholder="继续问，例如「这两套哪个更划算」"
             @keydown.enter.exact.prevent="send()"
           />
-          <button class="btn send" type="submit" :disabled="sending">{{ sending ? '回答中…' : '发送' }}</button>
+          <button v-if="sending" class="btn ghost send" type="button" @click="stopGenerating">停止</button>
+          <button v-else class="btn send" type="submit">发送</button>
         </form>
-        <p class="hint">Enter 发送 · Shift + Enter 换行 · 回答基于房源结构化字段与平台统计</p>
+        <p class="hint">Enter 发送 · Shift + Enter 换行 · 回答基于平台真实在架房源与租金统计</p>
       </div>
 
       <aside class="side">
         <div class="hd"><b>本次候选</b><span>{{ candidates.length }} 套</span></div>
-        <div v-for="c in candidates" :key="c.id" class="result">
+        <router-link
+          v-for="c in candidates"
+          :key="c.id"
+          class="result"
+          :to="`/listings/${c.id}`"
+          style="text-decoration: none; color: inherit"
+        >
           <img :src="c.cover" :alt="c.title" loading="lazy" />
           <div>
             <p class="t">{{ c.title }}</p>
-            <p class="m">{{ c.area }}㎡ · {{ c.orientation_name || '—' }} · {{ c.floor_desc }}</p>
+            <p class="m">{{ c.region_name }} · {{ c.area }}㎡ · {{ c.orientation_name || c.layout }}</p>
             <p class="p"><b>{{ money(c.rent) }}</b> 元/月</p>
           </div>
-        </div>
+        </router-link>
         <p v-if="!candidates.length" class="hint">还没有候选，先告诉助手你的条件。</p>
         <p class="hint" style="margin-top: 12px">
-          回答来自规则式条件抽取 + 房源检索（假后端实现）。真后端由大模型按 SSE 返回同样的
-          <code>delta / conditions / options / cards / done</code> 事件，前端无需改动。
+          助手会结合多轮对话条件实时检索平台在架房源，点击候选卡片即可查看详情或直接预定。
         </p>
       </aside>
     </div>

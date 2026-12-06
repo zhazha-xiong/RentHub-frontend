@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
-import { aiApi, listingApi, upload } from '@/api'
+import { aiApi, listingApi, objectKeyOf, upload } from '@/api'
 import { useMetaStore } from '@/stores/meta'
 import type { ListingWriteReq, PriceResp } from '@/api/types'
 import { money, tomorrow } from '@/utils/format'
@@ -26,7 +26,7 @@ const loading = ref(false)
 const saving = ref(false)
 const publishing = ref(false)
 const uploading = ref(false)
-const images = ref<string[]>([])
+const images = ref<{ key: string; url: string }[]>([])
 const copyCandidates = ref<{ text: string; valid: boolean }[]>([])
 const price = ref<PriceResp | null>(null)
 const fileInput = ref<HTMLInputElement | null>(null)
@@ -163,7 +163,7 @@ async function load() {
       viewing_method: d.viewing_method ?? '随时看房',
       parking: d.parking ?? '',
     })
-    images.value = d.images.map((url) => url.replace('/mock-files/', ''))
+    images.value = d.images.map((url) => ({ key: objectKeyOf(url), url }))
     price.value = await aiApi.priceReference({ listing_id: d.id }).catch(() => null)
   } catch (err) {
     message.error((err as Error).message)
@@ -179,7 +179,7 @@ async function pick(e: Event) {
   uploading.value = true
   try {
     const res = await upload(file, 'listing_image')
-    images.value.push(res.object_key)
+    images.value.push({ key: res.object_key, url: res.url || `/media/${res.object_key}` })
     message.success(`已上传 ${res.file_name ?? '图片'}`)
   } catch (err) {
     message.error((err as Error).message)
@@ -190,7 +190,7 @@ async function pick(e: Event) {
 }
 
 function payload(): ListingWriteReq {
-  return { ...form, images: images.value }
+  return { ...form, images: images.value.map((i) => i.key) }
 }
 
 /** 保存（新建后停在编辑页，默认下架） */
@@ -262,6 +262,9 @@ function useCandidate(text: string) {
 
 onMounted(async () => {
   await meta.ensure()
+  if (!isEdit.value && regionOptions.value.length && !regionOptions.value.some((r) => r.code === form.region_code)) {
+    form.region_code = regionOptions.value[0].code
+  }
   await load()
 })
 </script>
@@ -461,9 +464,9 @@ onMounted(async () => {
             已上传 {{ images.length }} 张 · 首图为封面 · 单张不超过 5MB
           </p>
           <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px">
-            <div v-for="(key, i) in images" :key="key" style="position: relative">
+            <div v-for="(img, i) in images" :key="img.key" style="position: relative">
               <img
-                :src="`/mock-files/${key}`"
+                :src="img.url"
                 alt=""
                 style="width: 100%; aspect-ratio: 4/3; object-fit: cover; border-radius: var(--r-ctl); border: 1px solid var(--border-2)"
               />
@@ -490,7 +493,7 @@ onMounted(async () => {
       <aside class="drawer">
         <div class="dh"><b>AI 辅助</b><span class="close">收起</span></div>
         <div class="dbody">
-          <template v-if="price && !price.insufficient && price.range">
+          <template v-if="price && !price.insufficient && price.range && price.sample_count > 0">
             <p style="margin: 0; font-size: 12px; color: var(--text-3)">
               参考价 · {{ price.scope_label ?? '同区域' }} · 样本 {{ price.sample_count }} 套
             </p>
