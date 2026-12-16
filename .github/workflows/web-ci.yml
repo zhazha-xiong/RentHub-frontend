@@ -12,7 +12,7 @@ name: web-ci
 #     导致浏览器缓存从未落盘，每次都要重下 Chromium（21s）+ 装系统库（12s）。
 on:
   push:
-    branches: [main, 'feat/**', 'fix/**']
+    branches: [main, 'feat/**', 'fix/**', 'test/**']
     paths:
       - 'web/**'
       - '.github/workflows/web-ci.yml'

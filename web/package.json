@@ -12,6 +12,7 @@
     "typecheck": "vue-tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:real": "vitest run --config vitest.real.config.ts",
     "test:e2e": "playwright test"
   },
   "dependencies": {

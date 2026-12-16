@@ -10,6 +10,8 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['tests/**/*.spec.ts'],
+    /* tests/real 是「跨端契约测试」：需要真实 FastAPI 后端，由 vitest.real.config.ts 单独跑 */
+    exclude: ['**/node_modules/**', 'tests/real/**'],
     testTimeout: 20000,
     hookTimeout: 30000,
     reporters: ['default'],
