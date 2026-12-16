@@ -36,6 +36,33 @@
 | `GET /admin/users` | ❌ 不存在（只有 `/{user_id}/disable|enable`） |
 | `GET /merchant/summary` | ❌ 不存在 |
 
+### 2026-12-02 后端补丁（`6642e5b`）后的缺口状态
+
+后端这轮把一半缺口补上了，前端 `contract.ts` 是 feature-detection（`raw.x ?? 兜底`），
+**补上的字段会自动生效，页面不用改**。当前状态：
+
+| 缺口 | 状态 | 说明 |
+| --- | --- | --- |
+| G1 列表 `total` / `stats` | ✅ 已补 | `ListingPage.total`、`ListingPageStats{total,today_new}` |
+| G2 卡片 `orientation_name/decoration_name/published_at/published_label` | ✅ 已补 | 卡片 meta 与“N 天前上架”自动恢复 |
+| G3 详情 `payment_method/viewing_method/parking` | ✅ 已补 | 租约四项显示真值 |
+| G4 详情 `related` | ❌ **仍缺** | 相关推荐板块仍为空 |
+| G5 `verified` | ✅ 一直有 | 此前误判已撤销 |
+| G6 `can_pay` | ✅ 已补 | `order_service` 已返回 |
+| G7 通知 `created_label` | ❌ 仍缺 | 回退 `created_at` |
+| G8 注册返回令牌 | ❌ 仍缺 | 前端注册后自动补一次 login |
+| G9 匿名浏览 | ✅ 不是缺口 | 文档 4.1/4.2 明确匿名可调 |
+| G10 CORS | ❌ 仍无 | 走 Vite / nginx 代理 |
+| G11 `GET /admin/users` | ✅ 已补 | `AdminUserPage` |
+| G12 `GET /favorites` 分页 | ✅ 已补 | `limit` / `cursor` |
+| （新）`cover_w` / `cover_h` | ❌ 仍缺 | 瀑布流卡片比例退回 4:3 |
+| （新）详情 `region_code` / `favorited` | ❌ 仍缺 | 相关推荐按区域拉取、收藏态 |
+| （新）`GET /merchant/summary` | ❌ 仍不存在 | 商家资质页“在架房源”为 0 |
+
+> 部署形态已变为**单端口 nginx SPA**（2026-12-02）：`/` 托管前端 dist，`/api/v1`、`/files`、`/media`
+> 转发后端；**`/healthz`、`/docs`、`/openapi.json` 已关闭对外暴露（404）**。
+> 探活请改用 `GET /api/v1/meta/filters` 或 `GET /api/v1/listings?limit=1`。
+
 ## 1. 缺口清单（前端已在 contract.ts 降级）
 
 | # | 缺口 | 文档/后端现状 | 前端降级方式 | 后端补齐后前端改动 |
