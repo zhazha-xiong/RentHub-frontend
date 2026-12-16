@@ -99,11 +99,26 @@ jobs:
             --junitxml=reports/pytest-integration.xml \
             tests/contract tests/flows tests/jobs
 
+      # 单元测试要求「必填环境变量缺失时启动报错」这一条可被验证：
+      #   · import app.core.config 时需要 4 个必填项有值 → 写到 .env（不读环境变量）
+      #   · 用例 `_settings(_env_file=None, **partial)` 故意不传 MEDIA_SIGN_SECRET，
+      #     此时环境变量里也不能有它（否则会被 env 补齐、用例误判）→ 用 env -u 清掉
+      - name: 写入单元测试用 .env（仅本步骤后的 unit 使用）
+        working-directory: backend
+        run: |
+          cat > .env <<'EOF'
+          DATABASE_URL=postgresql+psycopg://renthub:renthub@127.0.0.1:5432/renthub_test
+          REDIS_URL=redis://127.0.0.1:6379/0
+          JWT_SECRET=ci-jwt-secret-0123456789abcdef
+          MEDIA_SIGN_SECRET=ci-media-sign-secret-0123456789abcdef
+          EOF
+
       - name: 单元测试
         working-directory: backend
         run: |
           mkdir -p reports
-          pytest tests/unit -q --junitxml=reports/pytest-unit.xml
+          env -u DATABASE_URL -u TEST_DATABASE_URL -u REDIS_URL -u JWT_SECRET -u MEDIA_SIGN_SECRET -u ENV \
+            pytest tests/unit -q --junitxml=reports/pytest-unit.xml
 
       - name: 上传后端测试报告
         if: always()
