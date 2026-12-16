@@ -74,6 +74,19 @@ jobs:
           retention-days: 3
           if-no-files-found: error
 
+      - name: 生成测试报告摘要（JUnit → Step Summary）
+        if: always()
+        run: python3 ../.github/scripts/junit_summary.py "L1 契约测试（假后端）" "reports/vitest-l1.xml"
+
+      - name: 上传 L1 测试报告
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-l1-report
+          path: web/reports
+          retention-days: 7
+          if-no-files-found: ignore
+
   e2e:
     name: L3 端到端（Playwright）
     runs-on: ubuntu-latest
@@ -120,7 +133,7 @@ jobs:
           CI: 'true'
 
       - name: 上传 Playwright 报告与 trace
-        if: failure()
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: playwright-report

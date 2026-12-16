@@ -14,6 +14,9 @@ export default defineConfig({
     exclude: ['**/node_modules/**', 'tests/real/**'],
     testTimeout: 20000,
     hookTimeout: 30000,
-    reporters: ['default'],
+    // CI 里额外输出 JUnit XML（由 .github/scripts/junit_summary.py 汇总进 Step Summary）
+    reporters: process.env.CI
+      ? ['verbose', ['junit', { outputFile: 'reports/vitest-l1.xml', includeConsoleOutput: false }]]
+      : ['default'],
   },
 })

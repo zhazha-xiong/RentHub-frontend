@@ -23,6 +23,8 @@ export default defineConfig({
     hookTimeout: 30000,
     // 跨端用例共享「真实后端」上的顺序状态（先登录、再收藏、再下单…），必须串行
     fileParallelism: false,
-    reporters: ['default'],
+    reporters: process.env.CI
+      ? ['verbose', ['junit', { outputFile: 'reports/vitest-real.xml', includeConsoleOutput: false }]]
+      : ['default'],
   },
 })

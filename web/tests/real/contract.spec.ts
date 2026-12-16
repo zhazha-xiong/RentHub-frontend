@@ -72,7 +72,7 @@ async function login(account: string, role: 'tenant' | 'merchant' | 'admin') {
     method: 'POST',
     body: { account, password: PASSWORD, role },
   })
-  expect(res.status, `登录 ${account} 失败：${res.text}`).toBe(200)
+  expect(res.status, `登录 ${account} 失败（HTTP ${res.status}）`).toBe(200)
   expect(res.data.access_token, '缺少 access_token').toBeTruthy()
   expect(res.data.refresh_token, '缺少 refresh_token').toBeTruthy()
   return res.data as { access_token: string; refresh_token: string; expires_in: number; user: Json }
@@ -94,20 +94,20 @@ let tradeNo = ''
 
 beforeAll(async () => {
   const health = await call('/healthz')
-  expect(health.status, `后端未就绪（${BASE}）：${health.text}`).toBe(200)
+  expect(health.status, `后端未就绪（${BASE}，HTTP ${health.status}）`).toBe(200)
 
   tenantToken = (await login('tenant01', 'tenant')).access_token
   merchantToken = (await login('merchant01', 'merchant')).access_token
   adminToken = (await login('admin01', 'admin')).access_token
 
   const list = await call('/api/v1/listings?limit=50&sort=price_asc')
-  expect(list.status, `房源列表失败：${list.text}`).toBe(200)
+  expect(list.status, `房源列表失败（HTTP ${list.status}）`).toBe(200)
   rawList = list.data
   listingIds = (rawList.items as Json[]).map((item) => item.id as number)
   expect(listingIds.length, '种子房源不足：跨端用例至少需要 3 套在架房源').toBeGreaterThanOrEqual(3)
 
   const detail = await call(`/api/v1/listings/${listingIds[0]}`)
-  expect(detail.status, `房源详情失败：${detail.text}`).toBe(200)
+  expect(detail.status, `房源详情失败（HTTP ${detail.status}）`).toBe(200)
   rawDetail = detail.data
 })
 
@@ -413,7 +413,7 @@ describe('6. 订单与支付（金额公式 / 锁房源 / 幂等 / 状态机）'
       remark: 'CI 跨端契约测试',
     }
     const res = await call('/api/v1/orders', { method: 'POST', token: tenantToken, body })
-    expect(res.status, `下单失败：${res.text}`).toBe(201)
+    expect(res.status, `下单失败（HTTP ${res.status}）`).toBe(201)
     const order = res.data
     orderId = order.id
     orderTotal = order.total_amount
@@ -456,7 +456,7 @@ describe('6. 订单与支付（金额公式 / 锁房源 / 幂等 / 状态机）'
       token: tenantToken,
       headers: { 'Idempotency-Key': key },
     })
-    expect(first.status, `支付失败：${first.text}`).toBe(200)
+    expect(first.status, `支付失败（HTTP ${first.status}）`).toBe(200)
     expect(first.data.type).toBe('pay')
     expect(first.data.amount).toBe(orderTotal)
     expect(typeof first.data.trade_no).toBe('string')
@@ -500,7 +500,7 @@ describe('6. 订单与支付（金额公式 / 锁房源 / 幂等 / 状态机）'
       method: 'POST',
       token: merchantToken,
     })
-    expect(confirmed.status, `接单失败：${confirmed.text}`).toBe(200)
+    expect(confirmed.status, `接单失败（HTTP ${confirmed.status}）`).toBe(200)
     expect(confirmed.data.status).toBe('confirmed')
 
     const detail = await call(`/api/v1/orders/${orderId}`, { token: tenantToken })
@@ -579,7 +579,7 @@ describe('9. AI（无 LLM 时规则降级）', () => {
       token: merchantToken,
       body: { listing_id: listingIds[0] },
     })
-    expect(res.status, `参考价失败：${res.text}`).toBe(200)
+    expect(res.status, `参考价失败（HTTP ${res.status}）`).toBe(200)
     expect(typeof res.data.sample_count).toBe('number')
     expect(typeof res.data.relaxed).toBe('boolean')
     expect(typeof res.data.note).toBe('string')
@@ -592,7 +592,7 @@ describe('9. AI（无 LLM 时规则降级）', () => {
       token: tenantToken,
       body: { scene: 'find_house', message: '沙河口 两室 3000 以内' },
     })
-    expect(res.status, `AI 对话失败：${res.text}`).toBe(200)
+    expect(res.status, `AI 对话失败（HTTP ${res.status}）`).toBe(200)
     expect(res.headers.get('content-type') ?? '').toContain('text/event-stream')
     expect(res.text).toMatch(/^event: delta$/m)
     expect(res.text).toMatch(/^event: done$/m)

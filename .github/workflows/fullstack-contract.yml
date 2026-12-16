@@ -67,12 +67,13 @@ jobs:
       REDIS_URL: redis://127.0.0.1:6379/0
       JWT_SECRET: ci-jwt-secret-0123456789abcdef
       MEDIA_SIGN_SECRET: ci-media-sign-secret-0123456789abcdef
+      BACKEND_REPO: https://github.com/wentureing/RentHub-backend.git
     steps:
       - name: 检出前端仓库
         uses: actions/checkout@v4
 
       - name: 拉取后端仓库（公开仓库，匿名 clone）
-        run: git clone --depth 1 --branch main https://github.com/zhazha-xiong/RentHub-backend.git backend
+        run: git clone --depth 1 --branch main "$BACKEND_REPO" backend
 
       - name: 配置 Python 3.11（pip 依赖缓存）
         uses: actions/setup-python@v5
@@ -97,7 +98,7 @@ jobs:
           mkdir -p reports
           pytest -o addopts="" --strict-markers -q \
             --junitxml=reports/pytest-integration.xml \
-            tests/contract tests/flows tests/jobs
+            tests/contract tests/flows tests/jobs 2>&1 | sed -E 's/Passw0rd123/***/g'
 
       # 单元测试要求「必填环境变量缺失时启动报错」这一条可被验证：
       #   · import app.core.config 时需要 4 个必填项有值 → 写到 .env（不读环境变量）
@@ -118,7 +119,11 @@ jobs:
         run: |
           mkdir -p reports
           env -u DATABASE_URL -u TEST_DATABASE_URL -u REDIS_URL -u JWT_SECRET -u MEDIA_SIGN_SECRET -u ENV \
-            pytest tests/unit -q --junitxml=reports/pytest-unit.xml
+            pytest tests/unit -q --junitxml=reports/pytest-unit.xml 2>&1 | sed -E 's/Passw0rd123/***/g'
+
+      - name: 生成测试报告摘要（JUnit → Step Summary）
+        if: always()
+        run: python3 .github/scripts/junit_summary.py "后端测试（contract + flows + jobs + unit）" "backend/reports/*.xml"
 
       - name: 上传后端测试报告
         if: always()
@@ -162,12 +167,13 @@ jobs:
       JWT_SECRET: ci-jwt-secret-0123456789abcdef
       MEDIA_SIGN_SECRET: ci-media-sign-secret-0123456789abcdef
       REAL_API_BASE: http://127.0.0.1:8000
+      BACKEND_REPO: https://github.com/wentureing/RentHub-backend.git
     steps:
       - name: 检出前端仓库
         uses: actions/checkout@v4
 
       - name: 拉取后端仓库（公开仓库，匿名 clone）
-        run: git clone --depth 1 --branch main https://github.com/zhazha-xiong/RentHub-backend.git backend
+        run: git clone --depth 1 --branch main "$BACKEND_REPO" backend
 
       - name: 配置 Python 3.11（pip 依赖缓存）
         uses: actions/setup-python@v5
@@ -184,7 +190,11 @@ jobs:
         working-directory: backend
         run: |
           alembic upgrade head
-          python scripts/seed.py
+          # seed.py 会把演示账号与密码打到 stdout，CI 日志里不允许出现明文 → 只落盘、失败才脱敏输出
+          if ! python scripts/seed.py > "$RUNNER_TEMP/seed.log" 2>&1; then
+            sed -E 's/Passw0rd123/***/g' "$RUNNER_TEMP/seed.log"
+            exit 1
+          fi
 
       - name: 启动后端服务（uvicorn :8000）
         working-directory: backend
@@ -215,13 +225,25 @@ jobs:
 
       - name: 跨端契约测试（tests/real）
         working-directory: web
-        run: npm run test:real -- --reporter=verbose
+        run: npm run test:real
+
+      - name: 生成测试报告摘要（JUnit → Step Summary）
+        if: always()
+        run: python3 .github/scripts/junit_summary.py "跨端契约（前端契约层 ↔ 真后端）" "web/reports/vitest-real.xml"
+
+      - name: 上传跨端契约测试报告
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fullstack-contract-report
+          path: web/reports
+          retention-days: 7
 
       - name: 测试失败时输出后端日志
         if: failure()
         run: |
           echo "===== uvicorn.log ====="
-          cat "$RUNNER_TEMP/uvicorn.log" || true
+          sed -E 's/(Passw0rd123|ci-jwt-secret-[a-z0-9]+|ci-media-sign-secret-[a-z0-9]+)/***/g' "$RUNNER_TEMP/uvicorn.log" || true
 
       - name: 输出摘要
         if: always()
